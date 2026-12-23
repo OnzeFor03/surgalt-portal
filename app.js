@@ -720,7 +720,7 @@
 
     const playerHtml = vid.kind === 'iframe'
       ? '<iframe src="' + esc(vid.src) + '" title="' + esc(sys.title) + ' видео сургалт" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
-      : '<video id="trainingVideo" controls playsinline preload="metadata"' + (/sample-intro\.mp4/.test(vid.src) ? ' poster="assets/sample-intro-poster.jpg"' : '') + ' src="' + esc(vid.src) + '">Таны хөтөч видео тоглуулахыг дэмжихгүй байна.</video>';
+      : '<video id="trainingVideo" controls playsinline preload="metadata"' + (/^(\.\/)?assets\/sample-intro\.mp4$/.test(vid.src) ? ' poster="assets/sample-intro-poster.jpg"' : '') + ' src="' + esc(vid.src) + '">Таны хөтөч видео тоглуулахыг дэмжихгүй байна.</video>';
 
     const whoLabel = state.phoneSession
       ? state.phoneSession.name + ' · ' + state.phoneSession.phone_masked
@@ -1119,6 +1119,45 @@
     });
   }
 
+  // ---------- Video file upload (Admin) ----------
+  const VIDEO_BUCKET = 'training-videos';
+  const VIDEO_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
+  const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
+
+  function linkIcon() {
+    return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>';
+  }
+  function uploadIcon(sz) {
+    sz = sz || 15;
+    return '<svg viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
+  }
+  function checkIcon() {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+  }
+
+  function formatBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(n >= 10 * 1024 * 1024 ? 1 : 2) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+
+  function fileExt(name) {
+    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return m ? m[1] : '';
+  }
+
+  function isStoredVideoUrl(url) {
+    return /\/storage\/v1\/object\/public\/training-videos\//.test(String(url || ''));
+  }
+
+  function safeVideoName(name) {
+    const ext = fileExt(name) || 'mp4';
+    let base = String(name || '').replace(/\.[^.]+$/, '');
+    base = slugify(base).replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'video';
+    return base + '.' + ext;
+  }
+
   function openSystemModal(existing) {
     const isEdit = Boolean(existing);
     const stepsText = existing && Array.isArray(existing.steps) ? existing.steps.join('\n') : '';
@@ -1169,10 +1208,40 @@
               '<input id="sysOrder" class="input" type="number" value="' + esc(existing ? existing.sort_order : 100) + '">' +
             '</div>' +
           '</div>' +
-          '<div class="field">' +
-            '<label for="sysVideo">Видео холбоос (YouTube, Vimeo эсвэл MP4 URL)</label>' +
-            '<input id="sysVideo" class="input" type="text" required value="' + esc(existing ? existing.video_url : 'assets/sample-intro.mp4') + '" placeholder="https://www.youtube.com/watch?v=...">' +
-            '<div class="hint">YouTube watch, youtu.be, Shorts, Vimeo эсвэл шууд .mp4 холбоос дэмжинэ.</div>' +
+          '<div class="field vid-field">' +
+            '<label for="sysVideo" id="vidLabel">Видео сургалт</label>' +
+            '<div class="vid-seg" role="tablist" aria-label="Видео оруулах арга">' +
+              '<button type="button" class="vid-seg-btn on" role="tab" aria-selected="true" data-vmode="url" id="vidTabUrl">' + linkIcon() + 'Холбоос (URL)</button>' +
+              '<button type="button" class="vid-seg-btn" role="tab" aria-selected="false" data-vmode="file" id="vidTabFile">' + uploadIcon() + 'Файл хуулах</button>' +
+            '</div>' +
+            '<div class="vid-pane" id="vidPaneUrl" role="tabpanel" aria-labelledby="vidTabUrl">' +
+              '<input id="sysVideo" class="input" type="text" required value="' + esc(existing ? existing.video_url : 'assets/sample-intro.mp4') + '" placeholder="https://www.youtube.com/watch?v=...">' +
+              '<div class="hint">YouTube watch, youtu.be, Shorts, Vimeo эсвэл шууд .mp4 холбоос дэмжинэ.</div>' +
+            '</div>' +
+            '<div class="vid-pane" id="vidPaneFile" role="tabpanel" aria-labelledby="vidTabFile" hidden>' +
+              '<div class="vid-drop" id="vidDrop" tabindex="0" role="button" aria-label="Видео файл сонгох эсвэл чирж оруулах">' +
+                '<div class="vid-drop-ic">' + uploadIcon(26) + '</div>' +
+                '<div class="vid-drop-t">Видео файлаа энд чирж оруулна уу</div>' +
+                '<div class="vid-drop-s">эсвэл</div>' +
+                '<button type="button" class="btn btn-soft btn-sm" id="vidPickBtn">Файл сонгох</button>' +
+                '<div class="vid-drop-f">MP4, WebM, MOV · дээд хэмжээ 50 MB</div>' +
+              '</div>' +
+              '<input type="file" id="vidFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden>' +
+              '<div class="vid-status" id="vidStatus" hidden></div>' +
+              '<div class="vid-err" id="vidErr" role="alert" hidden></div>' +
+              '<div class="vid-preview" id="vidPreview" hidden>' +
+                '<div class="vid-prev-head">' +
+                  '<span class="vid-prev-badge">' + checkIcon() + '<span id="vidPrevLabel">Хуулсан видео</span></span>' +
+                  '<span class="vid-prev-meta" id="vidPrevMeta"></span>' +
+                '</div>' +
+                '<video id="vidPrevVideo" controls playsinline preload="metadata"></video>' +
+                '<div class="vid-prev-url" id="vidPrevUrl"></div>' +
+                '<div class="vid-prev-actions">' +
+                  '<button type="button" class="btn btn-soft btn-sm" id="vidReplaceBtn">Өөр файл сонгох</button>' +
+                  '<button type="button" class="btn btn-danger btn-sm" id="vidRemoveBtn">Арилгах</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
           '</div>' +
           '<div class="field">' +
             '<label for="sysDesc">Товч тайлбар</label>' +
@@ -1190,8 +1259,228 @@
       '</div>'
     );
 
+    // ---- Video source: URL / file upload ----
+    const vidUI = {
+      mode: 'url',
+      uploading: false,
+      uploadedUrl: '',
+      uploadedPath: '',
+      sessionUploads: []   // every file uploaded while this modal is open
+    };
+    const vidInput = $('#sysVideo');
+    const saveBtn = $('#sysSaveBtn');
+    const initialUrl = vidInput.value.trim();
+
+    function setSaveState() {
+      if (vidUI.uploading) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Видео хуулж байна…';
+      } else {
+        saveBtn.disabled = false;
+        saveBtn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
+      }
+    }
+
+    function showVidErr(msg) {
+      const el = $('#vidErr');
+      if (!el) return;
+      if (!msg) { el.hidden = true; el.textContent = ''; return; }
+      el.textContent = msg;
+      el.hidden = false;
+    }
+
+    function showVidStatus(html) {
+      const el = $('#vidStatus');
+      if (!html) { el.hidden = true; el.innerHTML = ''; return; }
+      el.innerHTML = html;
+      el.hidden = false;
+    }
+
+    function showPreview(url, label, meta) {
+      $('#vidPrevVideo').src = url;
+      $('#vidPrevLabel').textContent = label || 'Хуулсан видео';
+      $('#vidPrevMeta').textContent = meta || '';
+      $('#vidPrevUrl').textContent = url;
+      $('#vidPreview').hidden = false;
+      $('#vidDrop').hidden = true;
+    }
+
+    function hidePreview() {
+      const v = $('#vidPrevVideo');
+      try { v.pause(); } catch (_) {}
+      v.removeAttribute('src');
+      try { v.load(); } catch (_) {}
+      $('#vidPreview').hidden = true;
+      $('#vidDrop').hidden = false;
+    }
+
+    function setVidMode(mode) {
+      vidUI.mode = mode;
+      const isFile = mode === 'file';
+      $('#vidTabUrl').classList.toggle('on', !isFile);
+      $('#vidTabFile').classList.toggle('on', isFile);
+      $('#vidTabUrl').setAttribute('aria-selected', isFile ? 'false' : 'true');
+      $('#vidTabFile').setAttribute('aria-selected', isFile ? 'true' : 'false');
+      $('#vidPaneUrl').hidden = isFile;
+      $('#vidPaneFile').hidden = !isFile;
+      // A hidden required input would block native form validation
+      if (isFile) vidInput.removeAttribute('required'); else vidInput.setAttribute('required', '');
+      if (isFile && !vidUI.uploading && $('#vidPreview').hidden) {
+        const cur = vidInput.value.trim();
+        if (cur) showPreview(cur, isStoredVideoUrl(cur) ? 'Хуулсан видео' : 'Одоогийн видео', '');
+      }
+    }
+
+    $('#vidTabUrl').addEventListener('click', () => setVidMode('url'));
+    $('#vidTabFile').addEventListener('click', () => setVidMode('file'));
+
+    // Editing a system whose video was uploaded earlier: open on the file tab with its preview
+    if (isEdit && isStoredVideoUrl(initialUrl)) setVidMode('file');
+
+    const fileInput = $('#vidFile');
+    const drop = $('#vidDrop');
+    const openPicker = () => { if (!vidUI.uploading) fileInput.click(); };
+    $('#vidPickBtn').addEventListener('click', e => { e.stopPropagation(); openPicker(); });
+    drop.addEventListener('click', openPicker);
+    drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(); } });
+    $('#vidReplaceBtn').addEventListener('click', openPicker);
+
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!vidUI.uploading) drop.classList.add('is-drag');
+    }));
+    ['dragleave', 'dragend'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.remove('is-drag');
+    }));
+    drop.addEventListener('drop', e => {
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.remove('is-drag');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleVideoFile(f);
+    });
+    // Don't let the browser navigate away if a file is dropped outside the dropzone
+    ['dragover', 'drop'].forEach(ev => modalRoot.addEventListener(ev, e => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
+    }));
+
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (f) handleVideoFile(f);
+    });
+
+    $('#vidRemoveBtn').addEventListener('click', () => {
+      if (vidUI.uploading) return;
+      vidUI.uploadedUrl = '';
+      vidUI.uploadedPath = '';
+      hidePreview();
+      showVidStatus('');
+      showVidErr('');
+      // Editing: go back to the system's previous video. New system: require a new source.
+      vidInput.value = isEdit ? initialUrl : '';
+    });
+
+    async function handleVideoFile(file) {
+      if (vidUI.uploading) return;
+      showVidErr('');
+      const ext = fileExt(file.name);
+      const mimeOk = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'].includes(file.type);
+      const extOk = Boolean(VIDEO_EXT_MIME[ext]);
+      if (!(extOk && (mimeOk || !file.type || file.type === 'application/octet-stream'))) {
+        showVidErr('Зөвхөн MP4, WebM, MOV форматтай видео файл хуулах боломжтой. Сонгосон файл: ' + (file.name || 'тодорхойгүй'));
+        return;
+      }
+      if (file.size > VIDEO_MAX_BYTES) {
+        showVidErr('Файлын хэмжээ ' + formatBytes(file.size) + ' байна. 50 MB-аас их хэмжээтэй видео хуулах боломжгүй. Том хэмжээтэй видеог YouTube-д байршуулаад «Холбоос (URL)» хэсэгт холбоосыг нь оруулна уу.');
+        return;
+      }
+      if (!file.size) {
+        showVidErr('Сонгосон файл хоосон байна. Өөр файл сонгоно уу.');
+        return;
+      }
+
+      const contentType = mimeOk ? file.type : VIDEO_EXT_MIME[ext];
+      const path = 'systems/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '-' + safeVideoName(file.name);
+
+      vidUI.uploading = true;
+      setSaveState();
+      showVidStatus(
+        '<span class="vid-spin" aria-hidden="true"></span>' +
+        '<span class="vid-status-txt"><b>Хуулж байна…</b><small>' + esc(file.name) + ' · ' + formatBytes(file.size) + '</small></span>'
+      );
+      drop.classList.add('is-busy');
+
+      let uploadErr = null;
+      try {
+        const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, file, {
+          cacheControl: '3600',
+          upsert: false,
+          contentType
+        });
+        uploadErr = error;
+      } catch (ex) {
+        uploadErr = ex;
+      }
+
+      vidUI.uploading = false;
+      setSaveState();
+
+      // Modal closed while uploading: discard the orphan upload
+      if (!$('#sysForm') || !document.body.contains(drop)) {
+        if (!uploadErr) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
+        return;
+      }
+      drop.classList.remove('is-busy');
+      showVidStatus('');
+
+      if (uploadErr) {
+        const m = String(uploadErr.message || uploadErr || '');
+        let msg = 'Видео хуулахад алдаа гарлаа: ' + m;
+        if (/exceeded|too large|maximum/i.test(m)) msg = 'Файлын хэмжээ 50 MB-аас их байна. Том видеог YouTube-д байршуулаад «Холбоос (URL)» хэсэгт холбоосыг нь оруулна уу.';
+        else if (/mime|not supported/i.test(m)) msg = 'Энэ төрлийн файлыг хуулах боломжгүй. MP4, WebM, MOV форматтай видео сонгоно уу.';
+        else if (/row-level|unauthorized|403|policy/i.test(m)) msg = 'Видео хуулах эрхгүй байна. Админ эрхээр дахин нэвтэрч оролдоно уу.';
+        showVidErr(msg);
+        return;
+      }
+
+      const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
+      const publicUrl = pub && pub.publicUrl ? pub.publicUrl : '';
+      if (!publicUrl) {
+        showVidErr('Видеоны холбоос үүсгэхэд алдаа гарлаа. Дахин оролдоно уу.');
+        return;
+      }
+
+      vidUI.sessionUploads.push(path);
+      vidUI.uploadedUrl = publicUrl;
+      vidUI.uploadedPath = path;
+      vidInput.value = publicUrl;
+      showPreview(publicUrl, 'Амжилттай хуулагдлаа', file.name + ' · ' + formatBytes(file.size));
+      toast('Видео амжилттай хуулагдлаа', 'ok');
+    }
+
+    // Delete session uploads that the saved system does not use
+    async function cleanupSessionUploads() {
+      const saved = vidInput.value.trim();
+      const unused = vidUI.sessionUploads.filter(p => !saved.endsWith('/' + p) && !saved.includes('/' + p));
+      if (!unused.length) return;
+      try { await sb.storage.from(VIDEO_BUCKET).remove(unused); } catch (_) {}
+    }
+
     $('#sysForm').addEventListener('submit', async e => {
       e.preventDefault();
+      if (vidUI.uploading) {
+        toast('Видео хуулж дуустал түр хүлээнэ үү', 'err');
+        return;
+      }
+      if (!vidInput.value.trim()) {
+        if (vidUI.mode === 'file') {
+          showVidErr('Видео файлаа хуулна уу эсвэл «Холбоос (URL)» хэсэгт холбоос оруулна уу.');
+        } else {
+          vidInput.reportValidity();
+        }
+        return;
+      }
       const btn = $('#sysSaveBtn');
       btn.disabled = true;
       btn.textContent = 'Хадгалж байна…';
@@ -1224,6 +1513,8 @@
         btn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
         return;
       }
+
+      await cleanupSessionUploads();
 
       await loadPortalData(true);
       closeModal();
