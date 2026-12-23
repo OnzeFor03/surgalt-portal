@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Төрийн цахим үйлчилгээний зохицуулалтын газар — Видео сургалтын портал</title>
+<meta name="description" content="Төрийн цахим үйлчилгээний зохицуулалтын газар: E-Mongolia, ХУРДАН, E-Business, E-Barimt, GSign болон төрийн системүүдийн видео сургалтын портал.">
+<meta name="theme-color" content="#f5f7fb">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<a class="skip" href="#main">Үндсэн агуулга руу очих</a>
+
+<header class="site-header" id="siteHeader">
+  <div class="wrap header-in">
+    <a class="brand" href="#/" aria-label="Нүүр хуудас">
+      <img class="emblem" src="assets/emblem.svg" width="44" height="44" alt="ТЦҮЗГ-ын албан ёсны лого">
+      <span class="brand-text">
+        <b id="brandName">Төрийн цахим үйлчилгээний зохицуулалтын газар</b>
+        <small id="brandSub">Цахим системүүдийн видео сургалтын портал</small>
+      </span>
+    </a>
+
+    <button class="burger" id="burger" type="button" aria-label="Цэс нээх" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+
+    <nav class="nav" id="nav" aria-label="Үндсэн цэс">
+      <a href="#/" data-nav="catalog" id="navCatalog">Сургалтууд</a>
+      <a href="#/admin" data-nav="admin" id="navAdmin" hidden>Удирдлага <span class="nav-badge" id="navUnanswered" hidden></span></a>
+      <div class="nav-sep" id="navSep" hidden></div>
+      <span class="user-pill" id="navUserPill" hidden></span>
+      <button type="button" class="nav-btn" id="navAdminLogin">Админ</button>
+      <button type="button" class="nav-btn nav-btn-out" id="navLogout" hidden>Гарах</button>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap" tabindex="-1">
+  <div class="loading-box" aria-busy="true">
+    <div class="skel skel-hero"></div>
+    <div class="skel-grid">
+      <div class="skel skel-card"></div>
+      <div class="skel skel-card"></div>
+      <div class="skel skel-card"></div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap foot-in">
+    <div class="foot-l">
+      <img class="foot-emblem" src="assets/emblem.svg" width="38" height="38" alt="" loading="lazy">
+      <div>
+        <b>Төрийн цахим үйлчилгээний зохицуулалтын газар</b>
+        <span>Цахим системүүдийн видео сургалтын портал</span>
+      </div>
+    </div>
+    <div class="foot-r">© <span id="year"></span> Бүх эрх хуулиар хамгаалагдсан.</div>
+  </div>
+</footer>
+
+<div id="modalRoot" class="modal-root" hidden></div>
+<div id="toastHost" class="toast-host" role="status" aria-live="polite"></div>
+<noscript><p style="padding:2rem;text-align:center">Энэ порталыг ашиглахын тулд JavaScript идэвхжүүлнэ үү.</p></noscript>
+
+<script src="config.js?v=1"></script>
+<script src="vendor/supabase.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
