@@ -6,10 +6,10 @@
   --green:#1F6B45;--green-soft:#EAF4EE;
   --amber:#8A5A00;--amber-soft:#FBF3DF;
   --red:#B42318;--red-soft:#FBEDEC;
-  --bg:#F6F7F9;--card:#FFFFFF;--ink:#111827;--mut:#4B5563;--mut-2:#6B7280;
-  --line:#E5E7EB;--line-2:#D1D5DB;
-  --sh-1:0 1px 2px rgba(17,24,39,.04);
-  --sh-2:0 1px 2px rgba(17,24,39,.05),0 6px 18px -10px rgba(20,29,66,.18);
+  --bg:#E6EFFB;--card:#FFFFFF;--ink:#111827;--mut:#475569;--mut-2:#64748B;
+  --line:#CBD9EE;--line-2:#B5C9E6;
+  --sh-1:0 2px 6px rgba(38,55,116,.07);
+  --sh-2:0 4px 12px rgba(38,55,116,.09),0 10px 26px -12px rgba(20,29,66,.22);
   --sh-3:0 12px 32px -12px rgba(20,29,66,.28);
   --r-card:8px;--r-md:6px;--r-sm:6px;--ease:cubic-bezier(.2,.7,.2,1);
   --blue:#263774;
@@ -19,7 +19,13 @@ html{-webkit-text-size-adjust:100%}
 body{
   margin:0;min-height:100vh;display:flex;flex-direction:column;
   font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Roboto,Arial,sans-serif;
-  font-size:15px;line-height:1.55;color:var(--ink);background:var(--bg);
+  font-size:15px;line-height:1.55;color:var(--ink);
+  background:
+    radial-gradient(ellipse 80% 55% at 12% 0%, rgba(59,130,246,.22), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 88% 10%, rgba(38,55,116,.18), transparent 58%),
+    radial-gradient(ellipse 75% 55% at 50% 100%, rgba(96,165,250,.22), transparent 62%),
+    linear-gradient(180deg, #EAF2FD 0%, #D9E8FB 48%, #E4EFFC 100%);
+  background-attachment:fixed;
   -webkit-font-smoothing:antialiased;
 }
 .wrap{width:100%;max-width:1200px;margin:0 auto;padding:0 24px}
@@ -30,7 +36,7 @@ h1,h2,h3,h4{line-height:1.3;color:var(--ink);margin:0;letter-spacing:-.01em;font
 [hidden]{display:none!important}
 
 /* ---------- Header ---------- */
-.site-header{position:sticky;top:0;z-index:40;background:#fff;border-top:3px solid var(--navy);border-bottom:1px solid var(--line);transition:box-shadow .2s}
+.site-header{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:3px solid var(--navy);border-bottom:1px solid var(--line);transition:box-shadow .2s}
 .site-header.scrolled{box-shadow:0 2px 10px -6px rgba(20,29,66,.25)}
 .header-in{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;min-height:72px}
 .brand{display:flex;align-items:center;gap:.85rem;color:var(--navy);min-width:0}
