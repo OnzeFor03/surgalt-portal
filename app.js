@@ -20,6 +20,7 @@
     // Catalog filters
     search: '',
     category: 'Бүгд',
+    watchFilter: 'all', // 'all' | 'unwatched' | 'watched'
     // OTP UI state
     otpStep: 'phone', // 'phone' | 'code'
     otpPhone: '',
@@ -201,6 +202,7 @@
     const navLogout = $('#navLogout');
     const navUnanswered = $('#navUnanswered');
 
+    document.body.classList.toggle('is-gate', !hasPortalAccess());
     const route = parseRoute();
     navCatalog.classList.toggle('on', route.name === 'catalog' || route.name === 'system');
     navAdmin.classList.toggle('on', route.name === 'admin');
@@ -220,12 +222,11 @@
       navLogout.hidden = false;
       if (state.isAdmin) {
         navUserPill.className = 'user-pill is-admin';
-        navUserPill.innerHTML = '<span class="dot"></span><span>Админ' + (state.phoneSession ? ' · ' + esc(state.phoneSession.phone_masked) : '') + '</span>';
+        navUserPill.innerHTML = '<span class="dot">А</span><span>Админ' + (state.phoneSession ? ' <span class="up-ph">· ' + esc(state.phoneSession.phone_masked) + '</span>' : '') + '</span>';
         navAdminLogin.hidden = true;
       } else {
         navUserPill.className = 'user-pill';
-        const label = esc(state.phoneSession.name) + ' · ' + esc(state.phoneSession.phone_masked);
-        navUserPill.innerHTML = '<span class="dot"></span><span>' + label + '</span>';
+        navUserPill.innerHTML = '<span class="dot">' + esc(initialsOf(state.phoneSession.name)) + '</span><span>' + esc(state.phoneSession.name) + ' <span class="up-ph">· ' + esc(state.phoneSession.phone_masked) + '</span></span>';
         navAdminLogin.hidden = false;
       }
     } else {
@@ -413,24 +414,58 @@
   const NAME_ERR = 'Овог, нэрээ заавал оруулна уу (дор хаяж 2 тэмдэгт).';
   const PHONE_ERR = '8 оронтой утасны дугаар оруулна уу (жнь: 9911-2233).';
 
+  const SHOWCASE_SYSTEMS = [
+    { id: '_em', slug: 'e-mongolia', title: 'E-Mongolia', icon: 'emongolia', duration: '06:40' },
+    { id: '_hu', slug: 'hurdan', title: 'ХУРДАН', icon: 'hurdan', duration: '08:15' },
+    { id: '_gs', slug: 'gsign', title: 'Тоон гарын үсэг', icon: 'gsign', duration: '06:10' }
+  ];
+
   function renderOtpGate() {
+    document.body.classList.add('is-gate');
     const isCode = state.otpStep === 'code';
     const nameErr = state.otpNameError || '';
     const phoneErr = state.otpPhoneError || '';
+    const [dEm, dHu, dGs] = SHOWCASE_SYSTEMS;
+    const deckCard = (sys, cls, idx, label) =>
+      '<div class="deck-card ' + cls + '">' + thumbHtml(sys, { idx: idx, noDone: true }) +
+        '<div class="deck-cap"><b>' + esc(label || sys.title) + '</b><span>' + esc(sys.duration) + '</span></div></div>';
+
     mainEl.innerHTML =
       '<div class="auth-shell view-enter">' +
+        '<section class="show-col" aria-label="Платформын танилцуулга">' +
+          '<div class="show-lockup">' +
+            '<img src="assets/emblem.svg" alt="ТЦҮЗГ-ын албан ёсны лого">' +
+            '<div><b>' + esc(CFG.orgName || 'Төрийн цахим үйлчилгээний зохицуулалтын газар') + '</b><small>Цахим хөгжил, инновац, харилцаа холбооны яам</small></div>' +
+          '</div>' +
+          '<div class="show-main">' +
+            '<span class="show-eyebrow"><i></i>Видео сургалтын портал</span>' +
+            '<h1>Цахим сургалтын <em>нэгдсэн платформ</em></h1>' +
+            '<p class="show-sub">Төрийн цахим системүүдэд бүртгүүлэх, ашиглах видео зааврыг үзээд, тодруулах асуултаа шууд үлдээгээрэй.</p>' +
+            '<div class="metric-row">' +
+              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><b>6</b> систем</span>' +
+              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg>Видео хичээл</span>' +
+              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>Шууд асуулт-хариулт</span>' +
+            '</div>' +
+            '<div class="deck" aria-hidden="true">' +
+              deckCard(dHu, 'd2', '02', 'ХУРДАН') +
+              '<div class="deck-side">' + deckCard(dEm, 'd1', '01', 'E-Mongolia') + deckCard(dGs, 'd3', '05', 'Тоон гарын үсэг') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="show-foot">© ' + new Date().getFullYear() + ' ' + esc(CFG.shortName || 'ТЦҮЗГ') + ' · Бүх эрх хуулиар хамгаалагдсан.</div>' +
+        '</section>' +
+
+        '<section class="auth-col">' +
         '<div class="auth-card">' +
           '<div class="auth-head">' +
-            '<div class="auth-emblem-wrap"><img src="assets/emblem.svg" alt="ТЦҮЗГ-ын албан ёсны лого"></div>' +
-            '<div class="auth-org">' + esc(CFG.orgName) + '</div>' +
-            '<h1>' + (isCode ? 'Баталгаажуулах код оруулах' : 'Видео сургалтын порталд нэвтрэх') + '</h1>' +
+            '<span class="auth-kicker">Нэвтрэх</span>' +
+            '<h1>' + (isCode ? 'Баталгаажуулах код оруулах' : 'Сургалтын порталд нэвтрэх') + '</h1>' +
             '<p>' + (isCode
               ? '<strong>' + esc(state.otpName) + '</strong>, +976 <strong>' + esc(formatPhoneInput(state.otpPhone)) + '</strong> дугаарт илгээсэн 6 оронтой кодыг оруулна уу.'
-              : 'Төрийн цахим системүүдийн видео сургалтыг үзэхийн тулд овог, нэр болон утасны дугаараа оруулж баталгаажуулна уу.') + '</p>' +
+              : 'Овог, нэр болон утасны дугаараа оруулж баталгаажуулснаар бүх видео сургалт нээгдэнэ.') + '</p>' +
           '</div>' +
 
           '<div class="auth-steps" aria-hidden="true">' +
-            '<span class="' + (!isCode ? 'on' : '') + '"><i>1</i> Мэдээлэл оруулах</span><span class="sep"></span>' +
+            '<span class="' + (!isCode ? 'on' : 'done') + '"><i>' + (isCode ? '✓' : '1') + '</i> Мэдээлэл</span><span class="sep"></span>' +
             '<span class="' + (isCode ? 'on' : '') + '"><i>2</i> Код баталгаажуулах</span>' +
           '</div>' +
 
@@ -462,9 +497,9 @@
             (state.otpDemoCode ? (
               '<div class="demo-sms-banner" id="demoSmsBanner">' +
                 '<div class="demo-sms-l">' +
-                  '<div><small>Туршилтын горим · баталгаажуулах код</small><div class="demo-sms-code" id="demoOtpCode">' + esc(state.otpDemoCode) + '</div></div>' +
+                  '<div><small>Туршилтын горим · таны баталгаажуулах код</small><div class="demo-sms-code" id="demoOtpCode">' + esc(state.otpDemoCode) + '</div></div>' +
                 '</div>' +
-                '<button type="button" class="btn btn-ghost btn-sm" id="autoFillOtpBtn">Кодыг оруулах</button>' +
+                '<button type="button" class="btn btn-soft btn-sm" id="autoFillOtpBtn">Кодыг оруулах</button>' +
               '</div>'
             ) : '') +
             '<form id="otpCodeForm" novalidate>' +
@@ -488,6 +523,8 @@
             '<button type="button" class="link-btn" id="gateAdminBtn">Админ нэвтрэх →</button>' +
           '</div>' +
         '</div>' +
+        '<p class="auth-note">Таны мэдээллийг зөвхөн сургалтын асуулт, хариултад ашиглана.</p>' +
+        '</section>' +
       '</div>';
 
     const gateAdminBtn = $('#gateAdminBtn');
@@ -587,6 +624,75 @@
     }
   }
 
+
+  // ---------- v4: Watched progress (local) ----------
+  const WATCHED_KEY = 'ttsuzg_training_watched_v1';
+  function watchedOwner() {
+    if (state.phoneSession && state.phoneSession.phone) return 'p:' + state.phoneSession.phone;
+    return state.isAdmin ? 'admin' : 'guest';
+  }
+  function loadWatchedMap() {
+    try { const o = JSON.parse(localStorage.getItem(WATCHED_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+  }
+  function getWatchedSet() {
+    const m = loadWatchedMap();
+    const arr = m[watchedOwner()];
+    return new Set(Array.isArray(arr) ? arr : []);
+  }
+  function isWatched(id) { return getWatchedSet().has(id); }
+  function setWatched(id, on) {
+    const m = loadWatchedMap();
+    const set = new Set(Array.isArray(m[watchedOwner()]) ? m[watchedOwner()] : []);
+    if (on) set.add(id); else set.delete(id);
+    m[watchedOwner()] = Array.from(set);
+    try { localStorage.setItem(WATCHED_KEY, JSON.stringify(m)); } catch (_) {}
+  }
+
+  function relTime(iso) {
+    if (!iso) return '';
+    const t = new Date(iso).getTime();
+    if (!t) return '';
+    const diff = Math.max(0, Date.now() - t);
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return 'Дөнгөж сая';
+    if (min < 60) return min + ' минутын өмнө';
+    const h = Math.floor(min / 60);
+    if (h < 24) return h + ' цагийн өмнө';
+    const d = Math.floor(h / 24);
+    if (d < 7) return d + ' өдрийн өмнө';
+    return formatDate(iso);
+  }
+
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/[\s.]+/).filter(Boolean);
+    if (!parts.length) return 'Х';
+    const pick = parts.length >= 2 && parts[0].length <= 2 ? parts[1] : parts[0];
+    return pick.slice(0, 1).toUpperCase();
+  }
+  function avatarClass(name) {
+    let h = 0; String(name || '').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+    return 'av' + (h % 4 + 1);
+  }
+
+  const TH_THEME = { emongolia: 'th-azure', hurdan: 'th-gold', ebusiness: 'th-indigo', ebarimt: 'th-teal', gsign: 'th-sky', egovmail: 'th-deep' };
+  const CHECK_MINI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+
+  function thumbHtml(s, opts) {
+    opts = opts || {};
+    const theme = TH_THEME[s.icon] || 'th-azure';
+    const idx = opts.idx || sysIndex(s);
+    const done = !opts.noDone && isWatched(s.id);
+    return '<span class="th ' + theme + '">' +
+      '<span class="th-ring r1"></span><span class="th-ring r2"></span>' +
+      '<span class="th-art">' + systemIconSvg(s.icon) + '</span>' +
+      '<span class="th-ico">' + systemIconSvg(s.icon) + '</span>' +
+      '<span class="th-idx">' + esc(idx) + '</span>' +
+      (done ? '<span class="th-done">' + CHECK_MINI + 'Үзсэн</span>' : '') +
+      (opts.hideName ? '' : '<span class="th-name">' + esc(s.title) + '</span>') +
+      '<span class="th-play">' + PLAY_SVG + '</span>' +
+    '</span>';
+  }
+
   function sysIndex(sys) {
     const active = state.systems.filter(s => s.is_active !== false);
     const i = active.findIndex(s => s.id === sys.id);
@@ -596,33 +702,77 @@
   const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 
   // ---------- Catalog View ----------
+  const IC_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  const IC_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>';
+
   function renderCatalog() {
     const activeSystems = state.systems.filter(s => s.is_active !== false);
     const qCounts = {};
     state.questions.forEach(q => { qCounts[q.system_id] = (qCounts[q.system_id] || 0) + 1; });
 
+    const watchedSet = getWatchedSet();
+    const watchedCount = activeSystems.filter(s => watchedSet.has(s.id)).length;
+    const total = activeSystems.length;
+    const pct = total ? Math.round(watchedCount / total * 100) : 0;
+    const featured = activeSystems.find(s => !watchedSet.has(s.id)) || activeSystems[0];
+    const featWatched = featured ? watchedSet.has(featured.id) : false;
+    const started = watchedCount > 0;
+
+    const heroHtml = featured ? (
+      '<section class="hero" aria-label="Онцлох сургалт">' +
+        '<div class="hero-copy">' +
+          '<span class="eyebrow">' + (started && !featWatched ? 'Үргэлжлүүлэн үзэх' : 'Онцлох сургалт') + ' · ' + esc(featured.category) + '</span>' +
+          '<h1>' + esc(featured.title) + '</h1>' +
+          '<p class="hero-desc">' + esc(featured.description) + '</p>' +
+          '<div class="hero-meta">' +
+            '<span class="chip">' + IC_CLOCK + esc(featured.duration || '05:00') + '</span>' +
+            '<span class="chip">' + IC_CHAT + (qCounts[featured.id] || 0) + ' асуулт</span>' +
+            '<span class="chip">Сургалт ' + sysIndex(featured) + ' / ' + String(total).padStart(2, '0') + '</span>' +
+          '</div>' +
+          '<div class="hero-cta">' +
+            '<a class="btn btn-primary btn-lg" href="#/system/' + encodeURIComponent(featured.slug) + '">' + PLAY_SVG.replace('<svg', '<svg width="16" height="16" fill="currentColor"') + (featWatched ? 'Дахин үзэх' : (started ? 'Үргэлжлүүлэх' : 'Үзэж эхлэх')) + '</a>' +
+            '<a class="btn btn-soft btn-lg" href="#catalogList">Бүх сургалт</a>' +
+          '</div>' +
+          '<div class="progress" aria-label="Таны ахиц">' +
+            '<div class="progress-top"><span>Үзсэн: <b>' + watchedCount + ' / ' + total + '</b> хичээл</span><span class="pct">' + pct + '%</span></div>' +
+            '<div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="hero-visual">' +
+          '<a class="hero-frame" href="#/system/' + encodeURIComponent(featured.slug) + '" aria-label="' + esc(featured.title) + ' сургалтыг үзэх">' +
+            '<span class="hero-badge">★ Онцлох</span>' +
+            thumbHtml(featured) +
+          '</a>' +
+        '</div>' +
+      '</section>'
+    ) : '';
+
+    const unwatchedCount = total - watchedCount;
+    const fbtn = (k, lbl, n) =>
+      '<button type="button" role="tab" aria-selected="' + (state.watchFilter === k) + '" class="pill' + (state.watchFilter === k ? ' on' : '') + '" data-wf="' + k + '">' + lbl + '<span class="n">' + n + '</span></button>';
+
     mainEl.innerHTML =
       '<div class="view-enter">' +
-        '<section class="page-head">' +
-          '<div>' +
-            '<div class="eyebrow">' + esc(CFG.shortName || 'ТЦҮЗГ') + ' · Видео сургалт</div>' +
-            '<h1>Цахим системүүдийн сургалт</h1>' +
-            '<p>Системээ сонгож бүртгүүлэх, ашиглах видео зааврыг үзээд, тодруулах асуултаа үлдээнэ үү.</p>' +
-          '</div>' +
-          '<div class="page-count">Нийт <b>' + activeSystems.length + '</b> сургалт</div>' +
-        '</section>' +
-
+        heroHtml +
+        '<div class="section-head" id="catalogList">' +
+          '<div><h2>Бүх сургалтууд</h2><p>Системээ сонгож видео зааврыг үзээд, асуултаа үлдээнэ үү.</p></div>' +
+          '<div class="section-count">Нийт <b>' + total + '</b> сургалт</div>' +
+        '</div>' +
         '<div class="toolbar">' +
           '<div class="search-box">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>' +
-            '<input id="catalogSearch" type="search" placeholder="Системийн нэрээр хайх…" value="' + esc(state.search) + '" aria-label="Систем хайх">' +
+            '<input id="catalogSearch" type="search" placeholder="Систем, түлхүүр үгээр хайх…" value="' + esc(state.search) + '" aria-label="Систем хайх">' +
             '<button type="button" class="search-clear" id="searchClear" aria-label="Хайлт арилгах"' + (state.search ? '' : ' hidden') + '>×</button>' +
           '</div>' +
-          '<div class="pills" id="catPills" role="tablist" aria-label="Ангилал">' +
-            CATEGORIES.map(cat =>
-              '<button type="button" role="tab" aria-selected="' + (state.category === cat) + '" class="pill' + (state.category === cat ? ' on' : '') + '" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>'
-            ).join('') +
+          '<div class="pills" id="watchPills" role="tablist" aria-label="Үзсэн байдлаар шүүх">' +
+            fbtn('all', 'Бүгд', total) + fbtn('unwatched', 'Үзээгүй', unwatchedCount) + fbtn('watched', 'Үзсэн', watchedCount) +
           '</div>' +
+          '<div class="tool-count" id="toolCount"></div>' +
+        '</div>' +
+        '<div class="cat-row" id="catPills" role="tablist" aria-label="Ангилал">' +
+          CATEGORIES.map(cat =>
+            '<button type="button" role="tab" aria-selected="' + (state.category === cat) + '" class="cat-chip' + (state.category === cat ? ' on' : '') + '" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>'
+          ).join('') +
         '</div>' +
 
         '<div id="sysGridHost"></div>' +
@@ -630,15 +780,20 @@
 
     const drawGrid = () => {
       const q = state.search.trim().toLowerCase();
+      const ws = getWatchedSet();
       const filtered = activeSystems.filter(s => {
         const catOk = state.category === 'Бүгд' || s.category === state.category;
         const textOk = !q || (s.title + ' ' + s.description + ' ' + s.category).toLowerCase().includes(q);
-        return catOk && textOk;
+        const wOk = state.watchFilter === 'all' || (state.watchFilter === 'watched' ? ws.has(s.id) : !ws.has(s.id));
+        return catOk && textOk && wOk;
       });
+
+      const tc = $('#toolCount');
+      if (tc) tc.innerHTML = '<b>' + filtered.length + '</b> сургалт';
 
       const host = $('#sysGridHost');
       if (!filtered.length) {
-        host.innerHTML = '<div class="empty-box"><h3>Тохирох сургалт олдсонгүй</h3><p>Өөр түлхүүр үгээр хайх эсвэл «Бүгд» ангиллыг сонгоно уу.</p></div>';
+        host.innerHTML = '<div class="empty-box"><h3>Тохирох сургалт олдсонгүй</h3><p>Өөр түлхүүр үгээр хайх эсвэл «Бүгд» шүүлтүүрийг сонгоно уу.</p></div>';
         return;
       }
 
@@ -646,21 +801,16 @@
         const cnt = qCounts[s.id] || 0;
         return (
           '<button type="button" class="sys-card" data-slug="' + esc(s.slug) + '" aria-label="' + esc(s.title) + ' сургалтыг үзэх">' +
-            '<div class="thumb">' +
-              '<span class="thumb-idx">' + sysIndex(s) + '</span>' +
-              '<span class="thumb-org">ТЦҮЗГ</span>' +
-              '<span class="thumb-name">' + esc(s.title) + '</span>' +
-              '<span class="thumb-play">' + PLAY_SVG + '</span>' +
-              '<span class="thumb-dur">' + esc(s.duration || '05:00') + '</span>' +
-            '</div>' +
-            '<div class="sys-body">' +
+            thumbHtml(s) +
+            '<span class="sys-body">' +
+              '<span class="sys-cat">' + esc(s.category) + '</span>' +
               '<h3>' + esc(s.title) + '</h3>' +
               '<p>' + esc(s.description) + '</p>' +
-              '<div class="sys-foot">' +
-                '<span class="sys-meta"><span>' + esc(s.category) + '</span><span class="sep">·</span><span>' + cnt + ' асуулт</span></span>' +
+              '<span class="sys-foot">' +
+                '<span class="sys-meta"><span>' + IC_CLOCK + esc(s.duration || '05:00') + '</span><span class="sep">·</span><span>' + IC_CHAT + 'Асуулт: ' + cnt + '</span></span>' +
                 '<span class="sys-play">Үзэх →</span>' +
-              '</div>' +
-            '</div>' +
+              '</span>' +
+            '</span>' +
           '</button>'
         );
       }).join('') + '</div>';
@@ -689,10 +839,21 @@
       searchInput.focus();
     });
 
-    $('#catPills').querySelectorAll('.pill').forEach(btn => {
+    $('#watchPills').querySelectorAll('.pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.watchFilter = btn.dataset.wf;
+        $('#watchPills').querySelectorAll('.pill').forEach(b => {
+          b.classList.toggle('on', b === btn);
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        drawGrid();
+      });
+    });
+
+    $('#catPills').querySelectorAll('.cat-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         state.category = btn.dataset.cat;
-        $('#catPills').querySelectorAll('.pill').forEach(b => {
+        $('#catPills').querySelectorAll('.cat-chip').forEach(b => {
           b.classList.toggle('on', b === btn);
           b.setAttribute('aria-selected', String(b === btn));
         });
@@ -717,6 +878,9 @@
     const vid = parseVideoSource(sys.video_url);
     const steps = Array.isArray(sys.steps) ? sys.steps : [];
     const sysQuestions = state.questions.filter(q => q.system_id === sys.id);
+    const activeSystems = state.systems.filter(s => s.is_active !== false);
+    const others = activeSystems.filter(s => s.id !== sys.id);
+    const done = isWatched(sys.id);
 
     const playerHtml = vid.kind === 'iframe'
       ? '<iframe src="' + esc(vid.src) + '" title="' + esc(sys.title) + ' видео сургалт" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
@@ -725,76 +889,101 @@
     const whoLabel = state.phoneSession
       ? state.phoneSession.name + ' · ' + state.phoneSession.phone_masked
       : 'ТЦҮЗГ Админ';
+    const whoInitial = state.phoneSession ? initialsOf(state.phoneSession.name) : 'А';
+
+    const watchedBtnHtml = (on) =>
+      (on ? CHECK_MINI : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>') +
+      (on ? ' Үзсэн ✓' : ' Үзсэн гэж тэмдэглэх');
 
     mainEl.innerHTML =
       '<div class="view-enter">' +
         '<nav class="crumb" aria-label="Замын заалт">' +
-          '<a href="#/">← Бүх сургалт</a><span class="sep">/</span><span class="cur">' + esc(sys.title) + '</span>' +
+          '<a href="#/">← Бүх системүүд</a><span class="sep">/</span><span class="cur">' + esc(sys.title) + '</span>' +
           (state.isAdmin ? '<button type="button" class="btn btn-soft btn-sm" id="watchEditSysBtn" style="margin-left:auto">Систем засах</button>' : '') +
         '</nav>' +
 
         '<div class="watch-layout">' +
           '<div class="watch-main">' +
-            '<article class="video-card">' +
-              '<div class="video-stage">' + playerHtml + '</div>' +
-              '<div class="video-meta">' +
-                '<div class="video-kicker">' +
-                  '<span class="k-idx">Сургалт ' + sysIndex(sys) + '</span><span class="sep">·</span>' +
-                  '<span>' + esc(sys.category) + '</span><span class="sep">·</span>' +
-                  '<span>Үргэлжлэх хугацаа ' + esc(sys.duration || '05:00') + '</span>' +
-                '</div>' +
+            '<div class="theater"><div class="video-stage">' + playerHtml + '</div></div>' +
+
+            '<div class="watch-info">' +
+              '<div class="video-kicker">' +
+                '<span class="k-idx">Сургалт ' + sysIndex(sys) + '</span><span class="sep">·</span>' +
+                '<span>' + esc(sys.category) + '</span><span class="sep">·</span>' +
+                '<span>' + IC_CLOCK.replace('<svg', '<svg width="13" height="13" style="vertical-align:-2px"') + ' ' + esc(sys.duration || '05:00') + '</span>' +
+              '</div>' +
+              '<div class="watch-title-row">' +
                 '<h1>' + esc(sys.title) + '</h1>' +
-                '<p>' + esc(sys.description) + '</p>' +
+                '<button type="button" class="watched-btn' + (done ? ' is-done' : '') + '" id="watchedToggle" aria-pressed="' + done + '">' + watchedBtnHtml(done) + '</button>' +
               '</div>' +
-            '</article>' +
+              '<p class="watch-desc">' + esc(sys.description) + '</p>' +
+            '</div>' +
 
-            '<section class="qa-card" id="qaSection">' +
-              '<div class="qa-head">' +
-                '<h2>Асуулт, тодруулга (<span id="qaCount">' + sysQuestions.length + '</span>)</h2>' +
-                '<span class="qa-note">ТЦҮЗГ-ын мэргэжилтэн хариулна</span>' +
-              '</div>' +
+            (steps.length ? (
+              '<section class="steps-card">' +
+                '<h2>Гол алхмууд <small>' + steps.length + ' алхам</small></h2>' +
+                '<ol class="step-list">' + steps.map((st, i) => '<li><span class="step-num">' + (i + 1) + '</span><span>' + esc(st) + '</span></li>').join('') + '</ol>' +
+              '</section>'
+            ) : '') +
 
-              '<form class="qa-form" id="qaForm">' +
-                '<div class="field" style="margin-bottom:.65rem">' +
-                  '<label for="qaInput">Энэ системийн талаар тодруулах зүйлээ бичнэ үү</label>' +
-                  '<textarea id="qaInput" class="textarea" rows="3" maxlength="2000" placeholder="Жнь: Бүртгүүлэх үед ДАН баталгаажуулалт ирэхгүй байвал яах вэ?" required></textarea>' +
+            (others.length ? (
+              '<section class="next-strip">' +
+                '<div class="next-head"><h2>Бусад хичээлүүд</h2><a href="#/">Бүгдийг харах →</a></div>' +
+                '<div class="next-row">' +
+                  others.map(s =>
+                    '<a class="next-item" href="#/system/' + encodeURIComponent(s.slug) + '">' +
+                      thumbHtml(s, { hideName: true }) +
+                      '<span class="next-cap"><b>' + esc(s.title) + '</b><small>' + esc(s.category) + ' · ' + esc(s.duration || '05:00') + '</small></span>' +
+                    '</a>'
+                  ).join('') +
                 '</div>' +
-                '<div class="qa-form-row">' +
-                  '<div class="qa-as">Илгээгч: <strong>' + esc(whoLabel) + '</strong></div>' +
-                  '<button type="submit" class="btn btn-primary" id="qaSubmitBtn">Асуулт илгээх</button>' +
-                '</div>' +
-              '</form>' +
-
-              '<div class="qa-list" id="qaList">' + renderQuestionItems(sysQuestions) + '</div>' +
-            '</section>' +
+              '</section>'
+            ) : '') +
           '</div>' +
 
-          '<aside class="watch-side">' +
-            '<section class="side-card">' +
-              '<div class="side-head"><h2>Гол алхмууд</h2>' + (steps.length ? '<span class="side-note">' + steps.length + ' алхам</span>' : '') + '</div>' +
-              '<div class="side-body">' +
-              (steps.length
-                ? '<ol class="step-list">' + steps.map((st, i) => '<li><span class="step-num">' + (i + 1) + '</span><span>' + esc(st) + '</span></li>').join('') + '</ol>'
-                : '<p style="margin:0;font-size:.88rem;color:var(--mut)">Видео зааврыг үзэж алхам бүрийг дагана уу. Тодруулах зүйл гарвал асуулт, тодруулга хэсэгт асуултаа үлдээгээрэй.</p>') +
+          '<aside class="qa-panel" id="qaSection" aria-label="Асуулт, хариулт">' +
+            '<div class="qa-head">' +
+              '<h2>Асуулт, хариулт <span class="qa-count" id="qaCount">' + sysQuestions.length + '</span></h2>' +
+              '<span class="qa-note">ТЦҮЗГ хариулна</span>' +
+            '</div>' +
+
+            '<form class="qa-form" id="qaForm">' +
+              '<div class="qa-compose">' +
+                '<label for="qaInput" class="skip">Асуултаа бичнэ үү</label>' +
+                '<textarea id="qaInput" class="textarea" rows="3" maxlength="2000" placeholder="Асуултаа бичнэ үү..." required></textarea>' +
               '</div>' +
-            '</section>' +
-            '<section class="side-card">' +
-              '<div class="side-head"><h2>Бусад сургалтууд</h2></div>' +
-              '<ul class="other-list">' +
-                state.systems.filter(s => s.is_active !== false).map(s =>
-                  '<li><a href="#/system/' + encodeURIComponent(s.slug) + '"' + (s.id === sys.id ? ' class="on" aria-current="page"' : '') + '>' +
-                    '<span class="other-idx">' + sysIndex(s) + '</span>' +
-                    '<span class="other-txt"><b>' + esc(s.title) + '</b><small>' + esc(s.category) + ' · ' + esc(s.duration || '05:00') + '</small></span>' +
-                  '</a></li>'
-                ).join('') +
-              '</ul>' +
-            '</section>' +
+              '<div class="qa-form-row">' +
+                '<div class="qa-as"><span class="qa-avatar ' + avatarClass(whoLabel) + '">' + esc(whoInitial) + '</span><strong>' + esc(whoLabel) + '</strong></div>' +
+                '<button type="submit" class="btn btn-primary qa-send" id="qaSubmitBtn" aria-label="Асуулт илгээх" title="Асуулт илгээх"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>' +
+              '</div>' +
+            '</form>' +
+
+            '<div class="qa-list" id="qaList">' + renderQuestionItems(sysQuestions) + '</div>' +
           '</aside>' +
         '</div>' +
       '</div>';
 
     const editBtn = $('#watchEditSysBtn');
     if (editBtn) editBtn.addEventListener('click', () => openSystemModal(sys));
+
+    const wBtn = $('#watchedToggle');
+    const paintWatched = (on) => {
+      wBtn.classList.toggle('is-done', on);
+      wBtn.setAttribute('aria-pressed', String(on));
+      wBtn.innerHTML = watchedBtnHtml(on);
+    };
+    wBtn.addEventListener('click', () => {
+      const next = !isWatched(sys.id);
+      setWatched(sys.id, next);
+      paintWatched(next);
+      toast(next ? 'Хичээлийг үзсэн гэж тэмдэглэлээ' : 'Тэмдэглэгээг авлаа', 'ok');
+    });
+    const videoEl = $('#trainingVideo');
+    if (videoEl) {
+      videoEl.addEventListener('ended', () => {
+        if (!isWatched(sys.id)) { setWatched(sys.id, true); paintWatched(true); }
+      });
+    }
 
     $('#qaForm').addEventListener('submit', async e => {
       e.preventDefault();
@@ -807,7 +996,6 @@
         return;
       }
       btn.disabled = true;
-      btn.textContent = 'Илгээж байна…';
       try {
         const { data, error } = await sb.rpc('submit_training_question', {
           p_session_token: state.phoneSession ? state.phoneSession.session_token : null,
@@ -827,31 +1015,30 @@
         toast(err.message || 'Асуулт илгээхэд алдаа гарлаа', 'err');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Асуулт илгээх';
       }
     });
   }
 
   function renderQuestionItems(items) {
     if (!items.length) {
-      return '<div class="empty-box" style="padding:1.6rem 1rem"><h3>Одоогоор асуулт байхгүй байна</h3><p>Энэ системийн талаар анхны асуултыг та асуугаарай.</p></div>';
+      return '<div class="empty-box"><h3>Одоогоор асуулт байхгүй байна</h3><p>Энэ системийн талаар анхны асуултыг та асуугаарай.</p></div>';
     }
     return items.map(q => {
       const displayName = q.asker_name ? q.asker_name : 'Хэрэглэгч';
-      const initials = displayName.slice(0, 1).toUpperCase();
+      const initials = initialsOf(displayName);
       return (
         '<article class="qa-item" data-qid="' + esc(q.id) + '">' +
           '<div class="qa-item-head">' +
             '<div class="qa-author">' +
-              '<div class="qa-avatar">' + esc(initials) + '</div>' +
-              '<div><b>' + esc(displayName) + (q.phone_masked ? ' · ' + esc(q.phone_masked) : '') + '</b><small>' + esc(formatDate(q.created_at)) + '</small></div>' +
+              '<div class="qa-avatar ' + avatarClass(displayName) + '">' + esc(initials) + '</div>' +
+              '<div><b>' + esc(displayName) + (q.phone_masked ? ' <span class="ph">· ' + esc(q.phone_masked) + '</span>' : '') + '</b><small title="' + esc(formatDate(q.created_at)) + '">' + esc(relTime(q.created_at)) + '</small></div>' +
             '</div>' +
           '</div>' +
           '<p class="qa-text">' + esc(q.question) + '</p>' +
           (q.admin_reply ? (
             '<div class="qa-reply">' +
               '<div class="qa-reply-head">' +
-                '<span class="reply-badge">ТЦҮЗГ-ын хариулт</span>' +
+                '<span class="reply-badge">ТЦҮЗГ Хариу</span>' +
                 '<span class="qa-date">' + esc(formatDate(q.replied_at)) + '</span>' +
               '</div>' +
               '<p>' + esc(q.admin_reply) + '</p>' +
@@ -953,7 +1140,7 @@
     });
 
     host.innerHTML =
-      '<div class="toolbar" style="margin-bottom:1rem">' +
+      '<div class="toolbar admin-toolbar">' +
         '<div class="pills">' +
           [['all','Бүгд'],['unanswered','Хариулаагүй'],['answered','Хариулсан']].map(([k,lbl]) =>
             '<button type="button" class="pill' + (state.adminQFilter === k ? ' on' : '') + '" data-qf="' + k + '">' + lbl + '</button>'
@@ -976,7 +1163,7 @@
                     '<div><b>' + esc(q.asker_name || 'Хэрэглэгч') + ' · ' + esc(q.phone_masked) + '</b><small>' + esc(sys ? sys.title : 'Систем') + ' · ' + esc(formatDate(q.created_at)) + '</small></div>' +
                   '</div>' +
                   '<div style="display:flex;gap:.4rem;align-items:center">' +
-                    (q.admin_reply ? '<span class="tag tag-mp4">Хариулсан</span>' : '<span class="tag" style="background:var(--amber-soft);color:var(--amber)">Хариулаагүй</span>') +
+                    (q.admin_reply ? '<span class="tag tag-mp4">Хариулсан</span>' : '<span class="tag tag-wait">Хариулаагүй</span>') +
                     '<button type="button" class="btn btn-danger btn-sm" data-delq="' + esc(q.id) + '">Устгах</button>' +
                   '</div>' +
                 '</div>' +
