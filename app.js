@@ -27,6 +27,8 @@
     otpName: '',
     otpNameError: '',
     otpPhoneError: '',
+    otpEmail: '',
+    otpEmailError: '',
     otpDemoCode: '',
     otpError: '',
     otpSuccess: false,
@@ -56,7 +58,8 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const obj = JSON.parse(raw);
-      if (obj && obj.phone && obj.session_token && String(obj.name || '').trim().length >= 2) return obj;
+      if (obj && obj.phone && String(obj.name || '').trim().length >= 2 &&
+          (obj.session_token || (obj.method === 'email' && obj.user_id))) return obj;
     } catch (_) {}
     return null;
   }
@@ -111,6 +114,94 @@
 
   function validName(n) {
     return String(n || '').trim().length >= 2;
+  }
+
+  const PENDING_KEY = 'ttsuzg_training_email_pending_v1';
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  function maskPhone(d) {
+    d = String(d || '').replace(/\D/g, '');
+    return d.length === 8 ? d.slice(0, 4) + '-**' + d.slice(6) : d;
+  }
+  function validEmail(e) {
+    return EMAIL_RE.test(String(e || '').trim());
+  }
+  function roleOf(user) {
+    return user && user.app_metadata ? user.app_metadata.role : null;
+  }
+  function isStaffUser(user) {
+    const r = roleOf(user);
+    return r === 'admin' || r === 'staff';
+  }
+  function savePendingProfile(p) {
+    try { if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p)); else localStorage.removeItem(PENDING_KEY); } catch (_) {}
+  }
+  function loadPendingProfile() {
+    try { const o = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); return o && typeof o === 'object' ? o : null; } catch (_) { return null; }
+  }
+
+  // Build the portal session for a verified email-OTP user from Supabase Auth user + saved profile.
+  function emailSessionFromUser(user, hint) {
+    if (!user || isStaffUser(user)) return null;
+    if (!user.email_confirmed_at && !user.confirmed_at) return null;
+    const meta = user.user_metadata || {};
+    const pend = loadPendingProfile() || {};
+    const sameEmail = pend.email && user.email && pend.email.toLowerCase() === String(user.email).toLowerCase();
+    const h = hint || {};
+    const name = String(h.name || (sameEmail && pend.name) || meta.full_name || '').trim();
+    let phone = String(h.phone || (sameEmail && pend.phone) || meta.phone || '').replace(/\D/g, '');
+    if (phone.length !== 8) phone = '';
+    if (name.length < 2 || !phone) return { incomplete: true, user };
+    return {
+      method: 'email',
+      user_id: user.id,
+      email: user.email || '',
+      name: name,
+      phone: phone,
+      phone_masked: maskPhone(phone),
+      verified_at: new Date().toISOString()
+    };
+  }
+
+  // After email verification (6-digit code or magic-link redirect): persist profile to user_metadata + localStorage.
+  async function completeEmailLogin(user, hint) {
+    let sess = emailSessionFromUser(user, hint);
+    if (!sess) return false;
+    if (sess.incomplete) {
+      state.otpError = 'Таны бүртгэлийн нэр, утасны дугаар олдсонгүй. Мэдээллээ дахин оруулж баталгаажуулна уу.';
+      state.otpStep = 'phone';
+      try { await sb.auth.signOut(); } catch (_) {}
+      return false;
+    }
+    const meta = user.user_metadata || {};
+    if (meta.full_name !== sess.name || String(meta.phone || '') !== sess.phone) {
+      try { await sb.auth.updateUser({ data: { full_name: sess.name, phone: sess.phone } }); } catch (_) {}
+    }
+    savePhoneSession(sess);
+    savePendingProfile(null);
+    return true;
+  }
+
+  function authErrorMessage(err) {
+    const code = (err && (err.code || err.error_code)) || '';
+    const msg = String((err && err.message) || err || '');
+    if (code === 'over_email_send_rate_limit' || /rate limit/i.test(msg)) {
+      return 'Имэйл илгээх хязгаар хэтэрсэн байна. Хэсэг хугацааны дараа дахин оролдоно уу.';
+    }
+    if (/security purposes|only request this after/i.test(msg)) {
+      return 'Хэсэг хугацааны дараа дахин код хүснэ үү.';
+    }
+    if (code === 'email_address_not_authorized' || /not authorized/i.test(msg)) {
+      return 'Энэ имэйл хаяг руу баталгаажуулах имэйл илгээх боломжгүй байна. Өөр имэйл ашиглах эсвэл админд хандана уу.';
+    }
+    if (code === 'email_address_invalid' || /invalid.*email|email.*invalid/i.test(msg)) {
+      return 'Имэйл хаяг буруу байна. Зөв имэйл хаяг оруулна уу.';
+    }
+    if (/signups not allowed|signup.*disabled/i.test(msg)) {
+      return 'Шинэ бүртгэл үүсгэх боломжгүй байна. Админд хандана уу.';
+    }
+    if (/failed to fetch|network/i.test(msg)) return 'Сүлжээний холболт тасарсан байна. Дахин оролдоно уу.';
+    return msg || 'Алдаа гарлаа';
   }
 
   function hasPortalAccess() {
@@ -189,6 +280,20 @@
     const role = user && user.app_metadata ? user.app_metadata.role : null;
     state.adminUser = user;
     state.isAdmin = Boolean(user && (role === 'admin' || role === 'staff'));
+    if (user && !state.isAdmin) {
+      const same = state.phoneSession && state.phoneSession.method === 'email' && state.phoneSession.user_id === user.id;
+      if (!same) {
+        const sess = emailSessionFromUser(user);
+        if (sess && !sess.incomplete) {
+          await completeEmailLogin(user);
+        } else if (state.phoneSession && state.phoneSession.method === 'email') {
+          savePhoneSession(null);
+        }
+      }
+    } else if (!user && state.phoneSession && state.phoneSession.method === 'email') {
+      // email session expired or signed out elsewhere
+      savePhoneSession(null);
+    }
     updateHeader();
   }
 
@@ -305,37 +410,40 @@
     }, 1000);
   }
 
-  async function requestOtpCode(phoneDigits) {
+  // ---------- Email OTP (Supabase Auth built-in mailer) ----------
+  function portalRedirectUrl() {
+    return window.location.origin + window.location.pathname;
+  }
+
+  async function requestEmailOtp(resend) {
     state.otpBusy = true;
     state.otpError = '';
     renderOtpGate();
 
+    const email = String(state.otpEmail || '').trim().toLowerCase();
+    const name = String(state.otpName || '').trim().replace(/\s+/g, ' ');
+    const phone = cleanDigits(state.otpPhone);
     try {
-      let resData;
-      if (SMS.mode === 'sms' && SMS.edgeFunctionUrl) {
-        const resp = await fetch(SMS.edgeFunctionUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': CFG.supabaseKey },
-          body: JSON.stringify({ phone: phoneDigits })
-        });
-        resData = await resp.json();
-      } else {
-        const { data, error } = await sb.rpc('request_training_otp', { p_phone: phoneDigits });
-        if (error) throw error;
-        resData = data;
-      }
-
-      if (!resData || !resData.ok) {
-        state.otpError = (resData && resData.error) || 'Баталгаажуулах код илгээхэд алдаа гарлаа';
-      } else {
-        state.otpPhone = resData.phone || phoneDigits;
-        state.otpDemoCode = SMS.mode === 'demo' ? (resData.demo_code || '') : '';
-        state.otpStep = 'code';
-        state.otpError = '';
-        startResendTimer(SMS.resendSeconds || 60);
-      }
+      const { error } = await sb.auth.signInWithOtp({
+        email: email,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: portalRedirectUrl(),
+          data: { full_name: name, phone: phone }
+        }
+      });
+      if (error) throw error;
+      savePendingProfile({ email: email, name: name, phone: phone, at: Date.now() });
+      state.otpEmail = email;
+      state.otpName = name;
+      state.otpPhone = phone;
+      state.otpDemoCode = '';
+      state.otpStep = 'code';
+      state.otpError = '';
+      startResendTimer(SMS.resendSeconds || 60);
+      if (resend) toast('Баталгаажуулах имэйлийг дахин илгээлээ', 'ok');
     } catch (e) {
-      state.otpError = e.message || 'Холболтын алдаа гарлаа';
+      state.otpError = authErrorMessage(e) || 'Баталгаажуулах имэйл илгээхэд алдаа гарлаа';
     } finally {
       state.otpBusy = false;
       renderOtpGate();
@@ -346,7 +454,67 @@
     }
   }
 
-  async function verifyOtpCode(code) {
+  async function finishEmailLogin(user) {
+    const okLogin = await completeEmailLogin(user);
+    clearInterval(state.otpTimerId);
+    state.otpBusy = false;
+    if (!okLogin) { renderOtpGate(); return; }
+    state.otpSuccess = true;
+    state.otpError = '';
+    renderOtpGate();
+    toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
+    setTimeout(async () => {
+      state.otpSuccess = false;
+      state.otpStep = 'phone';
+      state.otpDemoCode = '';
+      await loadPortalData(true);
+      renderRoute();
+    }, 650);
+  }
+
+  function showOtpVerifyError(msg) {
+    state.otpError = msg;
+    state.otpBusy = false;
+    renderOtpGate();
+    const boxes = $('#otpBoxes');
+    if (boxes) {
+      boxes.classList.add('shake');
+      setTimeout(() => boxes.classList.remove('shake'), 480);
+    }
+    const first = $('.otp-digit');
+    if (first) first.focus();
+  }
+
+  // Verify a pasted confirmation / magic link (the email currently contains a link, not a code).
+  async function verifyEmailLink(link) {
+    let tokenHash = '', type = '';
+    try {
+      const u = new URL(link);
+      tokenHash = u.searchParams.get('token') || u.searchParams.get('token_hash') || '';
+      type = u.searchParams.get('type') || '';
+      if (!tokenHash && u.hash) {
+        const hp = new URLSearchParams(u.hash.replace(/^#/, ''));
+        tokenHash = hp.get('token') || hp.get('token_hash') || '';
+        type = type || hp.get('type') || '';
+      }
+    } catch (_) {}
+    if (!tokenHash) {
+      showOtpVerifyError('Имэйл дээрх холбоосыг таньж чадсангүй. Имэйл дэх товчийг дарах эсвэл 6 оронтой кодоо оруулна уу.');
+      return;
+    }
+    const types = [type, 'email', 'signup', 'magiclink'].filter((t, i, arr) => t && arr.indexOf(t) === i);
+    let lastErr = null;
+    for (const t of types) {
+      const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: t });
+      if (!error && data && data.user) { await finishEmailLogin(data.user); return; }
+      lastErr = error;
+    }
+    showOtpVerifyError(/expired|invalid/i.test(String(lastErr && lastErr.message))
+      ? 'Холбоосын хугацаа дууссан эсвэл аль хэдийн ашиглагдсан байна. «Шинэ код авах» дарж дахин имэйл авна уу.'
+      : authErrorMessage(lastErr));
+  }
+
+  async function verifyEmailOtpCode(code) {
     if (state.otpBusy) return;
     if (!validName(state.otpName)) {
       state.otpStep = 'phone';
@@ -362,50 +530,23 @@
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Шалгаж байна…'; }
 
     try {
-      const { data, error } = await sb.rpc('verify_training_otp', {
-        p_phone: state.otpPhone,
-        p_code: code
-      });
-      if (error) throw error;
-
-      if (!data || !data.ok) {
-        state.otpError = (data && data.error) || 'Баталгаажуулах код буруу байна';
-        state.otpBusy = false;
-        renderOtpGate();
-        const boxes = $('#otpBoxes');
-        if (boxes) {
-          boxes.classList.add('shake');
-          setTimeout(() => boxes.classList.remove('shake'), 480);
-        }
-        const first = $('.otp-digit');
-        if (first) first.focus();
+      const email = String(state.otpEmail || '').trim().toLowerCase();
+      let result = await sb.auth.verifyOtp({ email: email, token: code, type: 'email' });
+      if (result.error) {
+        // First-time sign-ups receive a "Confirm signup" email; its code verifies with type 'signup'.
+        const second = await sb.auth.verifyOtp({ email: email, token: code, type: 'signup' });
+        if (!second.error) result = second;
+      }
+      if (result.error || !result.data || !result.data.user) {
+        const m = String(result.error && result.error.message || '');
+        showOtpVerifyError(/expired|invalid/i.test(m)
+          ? 'Баталгаажуулах код буруу эсвэл хугацаа дууссан байна. Имэйл дээрх товчийг дарсан бол шууд нэвтэрнэ; эсвэл «Шинэ код авах» дарна уу.'
+          : authErrorMessage(result.error));
         return;
       }
-
-      clearInterval(state.otpTimerId);
-      state.otpSuccess = true;
-      state.otpError = '';
-      renderOtpGate();
-
-      savePhoneSession({
-        phone: data.phone,
-        phone_masked: data.phone_masked,
-        name: state.otpName.trim(),
-        session_token: data.session_token,
-        verified_at: new Date().toISOString()
-      });
-
-      toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
-      setTimeout(async () => {
-        state.otpSuccess = false;
-        state.otpStep = 'phone';
-        state.otpDemoCode = '';
-        state.otpBusy = false;
-        await loadPortalData(true);
-        renderRoute();
-      }, 650);
+      await finishEmailLogin(result.data.user);
     } catch (e) {
-      state.otpError = e.message || 'Шалгахад алдаа гарлаа';
+      state.otpError = authErrorMessage(e) || 'Шалгахад алдаа гарлаа';
       state.otpBusy = false;
       renderOtpGate();
     }
@@ -413,6 +554,7 @@
 
   const NAME_ERR = 'Овог, нэрээ заавал оруулна уу (дор хаяж 2 тэмдэгт).';
   const PHONE_ERR = '8 оронтой утасны дугаар оруулна уу (жнь: 9911-2233).';
+  const EMAIL_ERR = 'Зөв имэйл хаяг оруулна уу (жнь: name@example.com).';
 
   const SHOWCASE_SYSTEMS = [
     { id: '_em', slug: 'e-mongolia', title: 'E-Mongolia', icon: 'emongolia', duration: '06:40' },
@@ -425,10 +567,12 @@
     const isCode = state.otpStep === 'code';
     const nameErr = state.otpNameError || '';
     const phoneErr = state.otpPhoneError || '';
+    const emailErr = state.otpEmailError || '';
     const [dEm, dHu, dGs] = SHOWCASE_SYSTEMS;
     const deckCard = (sys, cls, idx, label) =>
       '<div class="deck-card ' + cls + '">' + thumbHtml(sys, { idx: idx, noDone: true }) +
         '<div class="deck-cap"><b>' + esc(label || sys.title) + '</b><span>' + esc(sys.duration) + '</span></div></div>';
+    const mailIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M22 6l-10 7L2 6"/></svg>';
 
     mainEl.innerHTML =
       '<div class="auth-shell view-enter">' +
@@ -442,7 +586,7 @@
             '<h1>Цахим сургалтын <em>нэгдсэн платформ</em></h1>' +
             '<p class="show-sub">Төрийн цахим системүүдэд бүртгүүлэх, ашиглах видео зааврыг үзээд, тодруулах асуултаа шууд үлдээгээрэй.</p>' +
             '<div class="metric-row">' +
-              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><b>6</b> систем</span>' +
+              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg><b>6</b> систем</span>' +
               '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg>Видео хичээл</span>' +
               '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>Шууд асуулт-хариулт</span>' +
             '</div>' +
@@ -458,15 +602,15 @@
         '<div class="auth-card">' +
           '<div class="auth-head">' +
             '<span class="auth-kicker">Нэвтрэх</span>' +
-            '<h1>' + (isCode ? 'Баталгаажуулах код оруулах' : 'Сургалтын порталд нэвтрэх') + '</h1>' +
+            '<h1>' + (isCode ? 'Имэйлээ шалгана уу' : 'Сургалтын порталд нэвтрэх') + '</h1>' +
             '<p>' + (isCode
-              ? '<strong>' + esc(state.otpName) + '</strong>, +976 <strong>' + esc(formatPhoneInput(state.otpPhone)) + '</strong> дугаарт илгээсэн 6 оронтой кодыг оруулна уу.'
-              : 'Овог, нэр болон утасны дугаараа оруулж баталгаажуулснаар бүх видео сургалт нээгдэнэ.') + '</p>' +
+              ? '<strong>' + esc(state.otpName) + '</strong>, таны <strong>' + esc(state.otpEmail) + '</strong> имэйл рүү баталгаажуулах линк / 6 оронтой код илгээлээ.'
+              : 'Овог, нэр, утасны дугаар болон имэйл хаягаа оруулж баталгаажуулснаар бүх видео сургалт нээгдэнэ.') + '</p>' +
           '</div>' +
 
           '<div class="auth-steps" aria-hidden="true">' +
             '<span class="' + (!isCode ? 'on' : 'done') + '"><i>' + (isCode ? '✓' : '1') + '</i> Мэдээлэл</span><span class="sep"></span>' +
-            '<span class="' + (isCode ? 'on' : '') + '"><i>2</i> Код баталгаажуулах</span>' +
+            '<span class="' + (isCode ? 'on' : '') + '"><i>2</i> Имэйл баталгаажуулах</span>' +
           '</div>' +
 
           (state.otpError ? '<div class="auth-err" role="alert">' + esc(state.otpError) + '</div>' : '') +
@@ -489,33 +633,47 @@
                   ? '<span class="field-err" id="otpPhoneErr" role="alert">' + esc(phoneErr) + '</span>'
                   : '<div class="hint">Асуулт, хариултад таны нэр болон нууцалсан дугаар (9911-**33) харагдана.</div>') +
               '</div>' +
+              '<div class="field">' +
+                '<label for="otpEmailInput">Имэйл хаяг <span class="req" aria-hidden="true">*</span></label>' +
+                '<input id="otpEmailInput" class="input' + (emailErr ? ' is-invalid' : '') + '" type="email" inputmode="email" maxlength="120" placeholder="Жнь: name@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" value="' + esc(state.otpEmail) + '" required aria-required="true"' + (emailErr ? ' aria-invalid="true" aria-describedby="otpEmailErr"' : '') + '>' +
+                (emailErr
+                  ? '<span class="field-err" id="otpEmailErr" role="alert">' + esc(emailErr) + '</span>'
+                  : '<div class="hint">Баталгаажуулах линк / кодыг энэ имэйл хаяг руу илгээнэ.</div>') +
+              '</div>' +
               '<button type="submit" class="btn btn-primary btn-block" id="otpSendBtn"' + (state.otpBusy ? ' disabled' : '') + '>' +
-                (state.otpBusy ? 'Код илгээж байна…' : 'Баталгаажуулах код авах') +
+                (state.otpBusy ? 'Имэйл илгээж байна…' : 'Баталгаажуулах код авах') +
               '</button>' +
             '</form>'
           ) : (
-            (state.otpDemoCode ? (
-              '<div class="demo-sms-banner" id="demoSmsBanner">' +
-                '<div class="demo-sms-l">' +
-                  '<div><small>Туршилтын горим · таны баталгаажуулах код</small><div class="demo-sms-code" id="demoOtpCode">' + esc(state.otpDemoCode) + '</div></div>' +
-                '</div>' +
-                '<button type="button" class="btn btn-soft btn-sm" id="autoFillOtpBtn">Кодыг оруулах</button>' +
-              '</div>'
-            ) : '') +
+            '<div class="email-sent-banner" id="emailSentBanner">' +
+              '<span class="esb-ico">' + mailIcon + '</span>' +
+              '<div class="esb-txt">' +
+                '<b>Таны имэйл рүү баталгаажуулах линк / 6 оронтой код илгээлээ</b>' +
+                '<span>Имэйл дээрх товчийг дарах эсвэл 6 оронтой кодоо доор оруулна уу. Имэйл харагдахгүй бол «Спам» хавтсаа шалгаарай.</span>' +
+              '</div>' +
+            '</div>' +
             '<form id="otpCodeForm" novalidate>' +
+              '<label class="otp-label" for="otpDigit0">6 оронтой код</label>' +
               '<div class="otp-boxes' + (state.otpSuccess ? ' ok' : '') + '" id="otpBoxes" aria-label="6 оронтой баталгаажуулах код">' +
-                [0,1,2,3,4,5].map(i => '<input class="otp-digit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" data-idx="' + i + '" aria-label="Код ' + (i+1) + '">').join('') +
+                [0,1,2,3,4,5].map(i => '<input class="otp-digit" id="otpDigit' + i + '" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" data-idx="' + i + '" aria-label="Код ' + (i+1) + '">').join('') +
               '</div>' +
               '<div class="otp-meta">' +
                 '<button type="button" class="link-btn" id="otpBackBtn">← Мэдээлэл засах</button>' +
                 '<button type="button" class="link-btn" id="otpResendBtn"' + (state.otpResendLeft > 0 ? ' disabled' : '') + '>' +
-                  (state.otpResendLeft > 0 ? 'Дахин код авах (' + state.otpResendLeft + ' сек)' : 'Шинэ код авах') +
+                  (state.otpResendLeft > 0 ? 'Дахин илгээх (' + state.otpResendLeft + ' сек)' : 'Дахин имэйл илгээх') +
                 '</button>' +
               '</div>' +
               '<button type="submit" class="btn btn-primary btn-block" id="otpVerifyBtn"' + (state.otpBusy ? ' disabled' : '') + '>' +
                 (state.otpBusy ? 'Шалгаж байна…' : 'Баталгаажуулж нэвтрэх') +
               '</button>' +
-            '</form>'
+            '</form>' +
+            '<details class="link-fallback" id="linkFallback"' + (state.otpLinkOpen ? ' open' : '') + '>' +
+              '<summary>Имэйл дэх товч ажиллахгүй байна уу? Холбоосыг хуулж оруулах</summary>' +
+              '<form id="otpLinkForm" novalidate>' +
+                '<input id="otpLinkInput" class="input" type="url" placeholder="Имэйл дэх «Confirm» холбоосыг хуулж энд буулгана уу" autocomplete="off" spellcheck="false">' +
+                '<button type="submit" class="btn btn-soft" id="otpLinkBtn">Холбоосоор баталгаажуулах</button>' +
+              '</form>' +
+            '</details>'
           )) +
 
           '<div class="auth-foot">' +
@@ -533,25 +691,30 @@
     if (!isCode) {
       const phoneInput = $('#otpPhoneInput');
       const nameInput = $('#otpNameInput');
+      const emailInput = $('#otpEmailInput');
       phoneInput.addEventListener('input', () => {
         phoneInput.value = formatPhoneInput(phoneInput.value);
         state.otpPhone = cleanDigits(phoneInput.value);
       });
       nameInput.addEventListener('input', () => { state.otpName = nameInput.value; });
+      emailInput.addEventListener('input', () => { state.otpEmail = emailInput.value; });
       $('#otpPhoneForm').addEventListener('submit', e => {
         e.preventDefault();
         const digits = cleanDigits(phoneInput.value);
         state.otpName = nameInput.value.trim().replace(/\s+/g, ' ');
+        state.otpEmail = emailInput.value.trim();
         state.otpNameError = validName(state.otpName) ? '' : NAME_ERR;
         state.otpPhoneError = digits.length === 8 ? '' : PHONE_ERR;
-        if (state.otpNameError || state.otpPhoneError) {
+        state.otpEmailError = validEmail(state.otpEmail) ? '' : EMAIL_ERR;
+        if (state.otpNameError || state.otpPhoneError || state.otpEmailError) {
           state.otpError = '';
           renderOtpGate();
-          const f = state.otpNameError ? $('#otpNameInput') : $('#otpPhoneInput');
+          const f = state.otpNameError ? $('#otpNameInput') : state.otpPhoneError ? $('#otpPhoneInput') : $('#otpEmailInput');
           if (f) f.focus();
           return;
         }
-        requestOtpCode(digits);
+        state.otpPhone = digits;
+        requestEmailOtp(false);
       });
     } else {
       const inputs = Array.from(mainEl.querySelectorAll('.otp-digit'));
@@ -573,7 +736,13 @@
         });
         inp.addEventListener('paste', e => {
           e.preventDefault();
-          const pasted = cleanDigits((e.clipboardData || window.clipboardData).getData('text')).slice(0, 6);
+          const raw = (e.clipboardData || window.clipboardData).getData('text') || '';
+          if (/^https?:\/\//i.test(raw.trim())) {
+            const lf = $('#linkFallback'); if (lf) lf.open = true;
+            const li = $('#otpLinkInput'); if (li) { li.value = raw.trim(); li.focus(); }
+            return;
+          }
+          const pasted = cleanDigits(raw).slice(0, 6);
           pasted.split('').forEach((ch, i) => {
             if (inputs[i]) {
               inputs[i].value = ch;
@@ -584,46 +753,51 @@
         });
       });
 
-      const autoBtn = $('#autoFillOtpBtn');
-      if (autoBtn) {
-        autoBtn.addEventListener('click', () => {
-          const digits = String(state.otpDemoCode || '').split('');
-          digits.forEach((ch, i) => {
-            if (inputs[i]) {
-              inputs[i].value = ch;
-              inputs[i].classList.add('filled');
-            }
-          });
-          if (inputs[5]) inputs[5].focus();
-        });
-      }
-
       $('#otpBackBtn').addEventListener('click', () => {
         clearInterval(state.otpTimerId);
         state.otpStep = 'phone';
         state.otpError = '';
         state.otpDemoCode = '';
+        state.otpLinkOpen = false;
         renderOtpGate();
       });
 
       $('#otpResendBtn').addEventListener('click', () => {
         if (state.otpResendLeft > 0) return;
-        requestOtpCode(state.otpPhone);
+        requestEmailOtp(true);
       });
 
       $('#otpCodeForm').addEventListener('submit', e => {
         e.preventDefault();
         const code = getCode();
         if (code.length !== 6) {
-          state.otpError = '6 оронтой баталгаажуулах кодоо бүрэн оруулна уу.';
+          state.otpError = 'Имэйл дээрх товчийг дарна уу, эсвэл 6 оронтой кодоо бүрэн оруулна уу.';
           renderOtpGate();
           return;
         }
-        verifyOtpCode(code);
+        verifyEmailOtpCode(code);
+      });
+
+      const lf = $('#linkFallback');
+      if (lf) lf.addEventListener('toggle', () => { state.otpLinkOpen = lf.open; });
+      const linkForm = $('#otpLinkForm');
+      if (linkForm) linkForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (state.otpBusy) return;
+        const v = $('#otpLinkInput').value.trim();
+        if (!v) { $('#otpLinkInput').focus(); return; }
+        state.otpBusy = true;
+        state.otpLinkOpen = true;
+        const btn = $('#otpLinkBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Шалгаж байна…'; }
+        try {
+          await verifyEmailLink(v);
+        } catch (err) {
+          showOtpVerifyError(authErrorMessage(err));
+        }
       });
     }
   }
-
 
   // ---------- v4: Watched progress (local) ----------
   const WATCHED_KEY = 'ttsuzg_training_watched_v1';
@@ -998,7 +1172,7 @@
       btn.disabled = true;
       try {
         const { data, error } = await sb.rpc('submit_training_question', {
-          p_session_token: state.phoneSession ? state.phoneSession.session_token : null,
+          p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
           p_system_id: sys.id,
           p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
           p_question: text
@@ -1739,12 +1913,15 @@
 
     $('#navLogout').addEventListener('click', async () => {
       closeMobileNav();
+      const wasEmail = state.phoneSession && state.phoneSession.method === 'email';
       savePhoneSession(null);
-      if (state.isAdmin) await sb.auth.signOut();
+      savePendingProfile(null);
+      if (state.isAdmin || wasEmail || state.adminUser) { try { await sb.auth.signOut(); } catch (_) {} }
       state.adminUser = null;
       state.isAdmin = false;
       state.otpStep = 'phone';
       state.otpDemoCode = '';
+      state.otpError = '';
       toast('Системээс гарлаа');
       location.hash = '#/';
       renderRoute();
@@ -1757,9 +1934,24 @@
     window.addEventListener('hashchange', renderRoute);
   }
 
+  function consumeAuthRedirectError() {
+    const h = location.hash || '';
+    const q = location.search || '';
+    const src = h.includes('error=') ? h.replace(/^#/, '') : (q.includes('error=') ? q.replace(/^\?/, '') : '');
+    if (!src) return;
+    const params = new URLSearchParams(src);
+    const code = params.get('error_code') || '';
+    const desc = params.get('error_description') || '';
+    state.otpError = /expired/i.test(code + desc)
+      ? 'Баталгаажуулах холбоосын хугацаа дууссан байна. Мэдээллээ оруулаад дахин имэйл авна уу.'
+      : 'Имэйлээр баталгаажуулахад алдаа гарлаа. Дахин оролдоно уу.';
+    try { history.replaceState(null, '', location.pathname + location.search.replace(/[?&](error|error_code|error_description)=[^&]*/g, '').replace(/^&/, '?') + '#/'); } catch (_) {}
+  }
+
   // ---------- Boot ----------
   async function init() {
     bindGlobalEvents();
+    consumeAuthRedirectError();
     await syncAdminSession();
     await renderRoute();
   }

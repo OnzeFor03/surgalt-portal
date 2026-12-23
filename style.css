@@ -643,3 +643,21 @@ body.is-gate main.wrap{max-width:none;padding:0;display:flex;flex-direction:colu
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
 }
+
+/* ===== v5: Email OTP login ===== */
+.email-sent-banner{display:flex;align-items:flex-start;gap:.8rem;margin-bottom:1.15rem;padding:.85rem .95rem;border-radius:13px;border:1px solid rgba(56,189,248,.32);background:linear-gradient(135deg,rgba(56,189,248,.12),rgba(246,198,21,.05))}
+.esb-ico{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:rgba(56,189,248,.16);color:var(--sky);border:1px solid rgba(56,189,248,.3)}
+.esb-txt{min-width:0}
+.esb-txt b{display:block;font-size:.9rem;font-weight:680;color:#fff;line-height:1.35;margin-bottom:.2rem}
+.esb-txt span{display:block;font-size:.8rem;color:var(--body);line-height:1.5}
+.otp-label{display:block;margin-bottom:.5rem;font-size:.84rem;font-weight:600;color:#DCE6FA}
+.link-fallback{margin-top:1rem;border-top:1px solid var(--line);padding-top:.85rem}
+.link-fallback summary{cursor:pointer;font-size:.82rem;color:var(--mut);list-style:none;display:flex;align-items:center;gap:.4rem}
+.link-fallback summary::-webkit-details-marker{display:none}
+.link-fallback summary::before{content:'›';display:inline-block;transition:transform .15s;color:var(--sky);font-size:1rem;line-height:1}
+.link-fallback[open] summary::before{transform:rotate(90deg)}
+.link-fallback summary:hover{color:#fff}
+.link-fallback form{display:flex;gap:.5rem;margin-top:.7rem}
+.link-fallback form .input{flex:1;min-width:0;font-size:.84rem}
+.link-fallback form .btn{flex:none;white-space:nowrap}
+@media (max-width:520px){.link-fallback form{flex-direction:column}}

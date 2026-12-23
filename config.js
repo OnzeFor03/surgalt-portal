@@ -10,15 +10,10 @@ window.SITE_CONFIG = {
   loginDomain: 'file-portal.local'
 };
 
-// ====== SMS OTP Тохиргоо ======
-// Дараа нь MessagePro / CallPro / Twilio SMS API холбох үед зөвхөн энд өөрчилнө:
-//   mode: 'sms'
-//   provider: 'messagepro' | 'callpro' | 'twilio'
-//   edgeFunctionUrl: 'https://pmnadiypsqffxzepixjd.supabase.co/functions/v1/send-training-otp'
-// UI болон баталгаажуулах урсгалд ямар ч өөрчлөлт хийх шаардлагагүй.
+// ====== Email OTP Тохиргоо ======
+// Нэвтрэлт: Supabase Auth имэйл OTP (signInWithOtp) — имэйл рүү баталгаажуулах линк / код очно.
 window.SMS_CONFIG = {
-  mode: 'demo',
-  provider: 'none',
-  edgeFunctionUrl: '',
+  mode: 'email',
+  provider: 'supabase',
   resendSeconds: 60
 };
