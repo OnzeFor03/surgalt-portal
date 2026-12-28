@@ -776,26 +776,32 @@
         '</div>';
     }
 
+    const trustItems = [
+      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>', '1 удаагийн имэйл баталгаажуулалт'],
+      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>', 'Алхамчилсан видео'],
+      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h5"/></svg>', 'Явц ба тэмдэглэл']
+    ];
+
     mainEl.innerHTML =
       '<div class="gate">' +
-        '<section class="intro">' +
-          '<div class="hero-pill"><span class="hero-pill-dot" aria-hidden="true"></span>Цахим сургалт · ТЦҮЗГ</div>' +
-          '<h1>Төрийн цахим<br>үйлчилгээний<br>видео заавар</h1>' +
-          '<p>Үйлчилгээгээ сонгож, алхам бүрийг богино видеоноос дагаад хийгээрэй.</p>' +
-          '<ul class="trust-row">' +
-            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>1 удаагийн имэйл баталгаажуулалт</li>' +
-            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg></span>Алхамчилсан видео хичээл</li>' +
-            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5"/></svg></span>Явц ба тэмдэглэл хадгалагдана</li>' +
-          '</ul>' +
-          '<figure class="hero-showcase">' +
-            '<img class="hero-visual" src="hero-visual.webp" width="1152" height="864" alt="Видео заавар тоглуулж буй зөөврийн компьютер ба шилэн бамбай бүхий студийн дүрслэл">' +
-            '<figcaption class="hero-badge hero-badge-tl">HD видео заавар</figcaption>' +
-            '<figcaption class="hero-badge hero-badge-br">Үзсэн явц автоматаар хадгалагдана</figcaption>' +
-          '</figure>' +
-        '</section>' +
+        '<figure class="hero-card">' +
+          '<img class="hero-photo" src="hero-photo.webp" width="1152" height="749" alt="Зөөврийн компьютер дээрээ видео заавар үзэж, тэмдэглэл хөтөлж буй ажилтан" decoding="async">' +
+          '<div class="hero-scrim" aria-hidden="true"></div>' +
+          '<div class="hero-pill"><span class="hero-pill-dot" aria-hidden="true"></span><span class="hero-pill-full">Цахим сургалт · ТЦҮЗГ</span><span class="hero-pill-short">Цахим сургалт</span></div>' +
+          '<figcaption class="hero-copy">' +
+            '<h1>Төрийн цахим үйлчилгээний видео заавар</h1>' +
+            '<p class="hero-sub">Үйлчилгээгээ сонгож, алхам бүрийг богино видеоноос дагаад хийгээрэй.</p>' +
+            '<ul class="trust-row trust-on-photo">' +
+              trustItems.map(t => '<li><span class="trust-ico" aria-hidden="true">' + t[0] + '</span><span>' + t[1] + '</span></li>').join('') +
+            '</ul>' +
+          '</figcaption>' +
+        '</figure>' +
         '<section class="box auth-card" id="authBox">' + authHtml +
           '<p class="auth-foot">Имэйлээ зөвхөн сургалтын бүртгэл, явцын тайланд ашиглана.</p>' +
         '</section>' +
+        '<ul class="trust-strip" aria-label="Порталын давуу тал">' +
+          trustItems.map(t => '<li><span class="trust-icon" aria-hidden="true">' + t[0] + '</span><span>' + t[1] + '</span></li>').join('') +
+        '</ul>' +
       '</div>';
 
     $('#tabLogin', mainEl).onclick = () => {
