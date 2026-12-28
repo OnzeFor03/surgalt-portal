@@ -9,6 +9,16 @@
   const VIDEO_BUCKET = 'training-videos';
   const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
   const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
+  const PDF_MAX_BYTES = 25 * 1024 * 1024;
+  const RESUME_KEY_PREFIX = 'ttsuzg_resume_v1_';
+  const CATEGORY_PRESETS = [
+    'E-Mongolia',
+    'Тоон гарын үсэг',
+    'Кибер аюулгүй байдал',
+    'Төрийн цахим үйлчилгээ',
+    'ХУРДАН',
+    'Ерөнхий'
+  ];
 
   const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true }
@@ -89,6 +99,93 @@
     const m = Math.floor(n / 60) % 60;
     const s = n % 60;
     return h + ' цаг ' + m + ' мин ' + s + ' сек';
+  }
+
+  function formatTimestamp(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+  }
+
+  function formatCompactDurationMs(ms) {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (totalSec === 0) return '0 мин';
+    if (totalSec < 60) return '< 1 мин';
+    const totalMin = Math.floor(totalSec / 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h > 0) return m > 0 ? (h + ' ц ' + m + ' мин') : (h + ' ц');
+    return totalMin + ' мин';
+  }
+
+  function extractFilenameFromUrl(url) {
+    try {
+      const u = new URL(url, location.href);
+      const raw = decodeURIComponent(u.pathname.split('/').pop() || '');
+      return raw.replace(/^\d+-[a-z0-9]+-/i, '') || 'Хичээлийн гарын авлага.pdf';
+    } catch (_) {
+      return 'Хичээлийн гарын авлага.pdf';
+    }
+  }
+
+  function resumeOwnerKey() {
+    const email = (state.phoneSession && state.phoneSession.email) || (state.authUser && state.authUser.email) || '';
+    const uid = (state.phoneSession && state.phoneSession.user_id) || (state.authUser && state.authUser.id) || 'anon';
+    return (email || uid).toLowerCase();
+  }
+
+  function loadLocalResume(sysId) {
+    if (!sysId) return null;
+    try {
+      const raw = localStorage.getItem(RESUME_KEY_PREFIX + resumeOwnerKey() + '::' + sysId);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return null;
+      return {
+        pos: Math.max(0, Math.floor(Number(obj.pos) || 0)),
+        dur: Math.max(0, Math.floor(Number(obj.dur) || 0)),
+        at: Number(obj.at) || 0
+      };
+    } catch (_) { return null; }
+  }
+
+  function saveLocalResume(sysId, posSec, durSec) {
+    if (!sysId) return;
+    try {
+      localStorage.setItem(RESUME_KEY_PREFIX + resumeOwnerKey() + '::' + sysId, JSON.stringify({
+        pos: Math.max(0, Math.floor(Number(posSec) || 0)),
+        dur: Math.max(0, Math.floor(Number(durSec) || 0)),
+        at: Date.now()
+      }));
+    } catch (_) {}
+  }
+
+  function getLessonResumeInfo(sysId, act) {
+    const local = loadLocalResume(sysId);
+    const dbPos = act ? Math.max(0, Math.floor(Number(act.last_position_seconds) || Number(act.last_position) || 0)) : 0;
+    const dbDur = act ? Math.max(0, Math.floor(Number(act.duration_seconds) || 0)) : 0;
+    const dbAt = act ? (new Date(act.last_watched_at || act.updated_at || 0).getTime() || 0) : 0;
+    if (local && (local.at > dbAt || (dbPos === 0 && local.pos > 0))) {
+      return { pos: local.pos, dur: Math.max(dbDur, local.dur), at: local.at };
+    }
+    return { pos: dbPos, dur: Math.max(dbDur, local ? local.dur : 0), at: dbAt };
+  }
+
+  function isLessonCompleted(act) {
+    if (!act) return false;
+    return Boolean(act.completed || act.completed_at || (Number(act.watched_pct) || 0) >= 85);
+  }
+
+  function getLessonPct(sysId, act) {
+    if (isLessonCompleted(act)) return 100;
+    const info = getLessonResumeInfo(sysId, act);
+    const rawPct = act ? (Number(act.watched_pct) || 0) : 0;
+    const calcPct = info.dur > 0 ? Math.round((info.pos / info.dur) * 100) : 0;
+    return Math.min(100, Math.max(0, Math.round(Math.max(rawPct, calcPct))));
   }
 
   function cleanDigits(val) {
@@ -989,33 +1086,14 @@
   function renderCatalog() {
     document.body.classList.remove('is-gate');
     const activeSystems = state.systems.filter(s => s.is_active !== false);
-    const totalSpentMs = Object.values(state.activityMap).reduce((sum, a) => sum + (Number(a.spent_ms) || 0), 0);
     const learnerName = state.isAdmin
       ? 'ТЦҮЗГ АДМИН'
       : ((state.phoneSession && state.phoneSession.name) || 'Суралцагч');
 
-    const cats = ['Бүгд', ...Array.from(new Set(activeSystems.map(s => s.category).filter(Boolean)))];
-
-    mainEl.innerHTML =
-      '<div class="k">' + esc(learnerName) + '</div>' +
-      '<h1>Видео хичээлүүд</h1>' +
-      '<div class="line catalog-bar">' +
-        '<p>Нийт үзсэн хугацаа · <strong>' + esc(formatDurationMs(totalSpentMs)) + '</strong></p>' +
-        (activeSystems.length > 0
-          ? '<input id="catalogSearch" type="search" placeholder="Хичээл хайх" aria-label="Хичээл хайх" value="' + esc(state.search) + '">'
-          : '') +
-      '</div>' +
-      (cats.length > 2
-        ? '<div class="filter-pills" id="catPills">' +
-            cats.map(c =>
-              '<button type="button" class="pill-btn ' + (state.category === c ? 'on' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>'
-            ).join('') +
-          '</div>'
-        : '') +
-      '<div id="catalogGridWrap"></div>';
-
     if (activeSystems.length === 0) {
-      $('#catalogGridWrap', mainEl).innerHTML =
+      mainEl.innerHTML =
+        '<div class="k">' + esc(learnerName) + '</div>' +
+        '<h1>Видео хичээлүүд</h1>' +
         '<div class="box empty-box">' +
           '<div class="k">Хичээлийн сан</div>' +
           '<h2>Одоогоор видео хичээл нэмэгдээгүй байна</h2>' +
@@ -1029,12 +1107,162 @@
       return;
     }
 
+    // Overall progress calculations
+    const totalLessons = activeSystems.length;
+    let completedCount = 0;
+    let inProgressCount = 0;
+    let totalSpentMs = 0;
+    const startedList = [];
+
+    for (const s of activeSystems) {
+      const act = state.activityMap[s.id] || null;
+      const done = isLessonCompleted(act);
+      const pct = getLessonPct(s.id, act);
+      const resume = getLessonResumeInfo(s.id, act);
+      const spent = act ? (Number(act.spent_ms) || 0) : 0;
+      totalSpentMs += spent;
+      if (done) {
+        completedCount++;
+      } else if (pct > 0 || resume.pos > 0 || spent > 0) {
+        inProgressCount++;
+      }
+      if (done || pct > 0 || resume.pos > 5 || spent > 0) {
+        startedList.push({ sys: s, act, done, pct, resume });
+      }
+    }
+    const overallPct = Math.round((completedCount / totalLessons) * 100);
+
+    // Continue Watching pick: most recently watched unfinished lesson; else most recently watched
+    startedList.sort((a, b) => (b.resume.at || 0) - (a.resume.at || 0));
+    const continueItem = startedList.find(x => !x.done) || startedList[0] || null;
+
+    // Categories with counts
+    const catCounts = new Map();
+    for (const s of activeSystems) {
+      const c = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
+      catCounts.set(c, (catCounts.get(c) || 0) + 1);
+    }
+    const cats = [{ name: 'Бүгд', count: totalLessons }];
+    for (const [name, count] of catCounts.entries()) {
+      cats.push({ name, count });
+    }
+    if (state.category !== 'Бүгд' && !catCounts.has(state.category)) {
+      state.category = 'Бүгд';
+    }
+
+    // Build Overall Progress Dashboard HTML
+    const progressDashHtml =
+      '<section class="progress-dash" aria-label="Нийт явцын самбар">' +
+        '<div class="progress-dash-top">' +
+          '<div>' +
+            '<div class="progress-dash-eyebrow">НИЙТ ЯВЦЫН САМБАР</div>' +
+            '<h2 class="progress-dash-title">Сургалтын гүйцэтгэл</h2>' +
+          '</div>' +
+          '<div class="progress-dash-pct">' + overallPct + '<span>%</span></div>' +
+        '</div>' +
+        '<div class="progress-dash-bar" role="progressbar" aria-valuenow="' + overallPct + '" aria-valuemin="0" aria-valuemax="100">' +
+          '<span style="width:' + overallPct + '%"></span>' +
+        '</div>' +
+        '<div class="progress-dash-stats">' +
+          '<div class="pstat">' +
+            '<span class="pstat-label">Дуусгасан хичээл</span>' +
+            '<strong class="pstat-val">' + completedCount + ' / ' + totalLessons + '</strong>' +
+          '</div>' +
+          '<div class="pstat">' +
+            '<span class="pstat-label">Нийт үзсэн хугацаа</span>' +
+            '<strong class="pstat-val">' + esc(formatCompactDurationMs(totalSpentMs)) + '</strong>' +
+          '</div>' +
+          '<div class="pstat">' +
+            '<span class="pstat-label">Үзэж байгаа</span>' +
+            '<strong class="pstat-val">' + inProgressCount + ' хичээл</strong>' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+
+    // Build Continue Watching Banner HTML
+    let continueHtml = '';
+    if (continueItem) {
+      const cs = continueItem.sys;
+      const cPos = continueItem.resume.pos;
+      const cDone = continueItem.done;
+      const cPct = continueItem.pct;
+      const hasResumeTs = !cDone && cPos > 5;
+      const subLabel = hasResumeTs
+        ? (formatTimestamp(cPos) + '-оос үргэлжлүүлэх · ' + cPct + '% үзсэн')
+        : (cDone ? 'Дууссан хичээл · Дахин үзэх боломжтой' : (cPct + '% үзсэн'));
+      const ctaLabel = hasResumeTs
+        ? (formatTimestamp(cPos) + '-оос үргэлжлүүлэх')
+        : (cDone ? 'Дахин үзэх' : 'Үргэлжлүүлэн үзэх');
+
+      continueHtml =
+        '<section class="continue-card" aria-label="Үргэлжлүүлэн үзэх">' +
+          '<div class="continue-card-body">' +
+            '<div class="continue-eyebrow">' +
+              '<span class="continue-dot" aria-hidden="true"></span>' +
+              '<span>ҮРГЭЛЖЛҮҮЛЭН ҮЗЭХ</span>' +
+              '<span class="cat-badge">' + esc(cs.category || 'Ерөнхий') + '</span>' +
+            '</div>' +
+            '<h3 class="continue-title">' + esc(cs.title) + '</h3>' +
+            '<div class="continue-meta">' + esc(subLabel) + '</div>' +
+            '<div class="continue-prog" aria-hidden="true"><span style="width:' + cPct + '%"></span></div>' +
+          '</div>' +
+          '<div class="continue-card-act">' +
+            '<button type="button" class="btn-continue" data-open-slug="' + esc(cs.slug) + '">' +
+              '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+              '<span>' + esc(ctaLabel) + '</span>' +
+            '</button>' +
+          '</div>' +
+        '</section>';
+    }
+
+    mainEl.innerHTML =
+      '<div class="k">' + esc(learnerName) + '</div>' +
+      '<h1>Видео хичээлүүд</h1>' +
+      '<div class="dash-stack">' +
+        progressDashHtml +
+        continueHtml +
+      '</div>' +
+      '<div class="catalog-controls">' +
+        '<div class="search-wrap">' +
+          '<svg class="search-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+          '<input id="catalogSearch" type="text" placeholder="Хичээл хайх..." aria-label="Хичээл хайх" value="' + esc(state.search) + '">' +
+          '<button type="button" id="btnClearSearch" class="search-clear" aria-label="Хайлт цэвэрлэх"' + (state.search ? '' : ' hidden') + '>×</button>' +
+        '</div>' +
+        '<div class="filter-pills" id="catPills" role="tablist" aria-label="Ангиллаар шүүх">' +
+          cats.map(c =>
+            '<button type="button" class="pill-btn ' + (state.category === c.name ? 'on' : '') + '" data-cat="' + esc(c.name) + '">' +
+              '<span>' + esc(c.name) + '</span>' +
+              '<span class="chip-count">' + c.count + '</span>' +
+            '</button>'
+          ).join('') +
+        '</div>' +
+      '</div>' +
+      '<div id="catalogGridWrap"></div>';
+
+    // Wire continue button
+    mainEl.querySelectorAll('.continue-card [data-open-slug]').forEach(btn => {
+      btn.onclick = () => { location.hash = '#/system/' + encodeURIComponent(btn.dataset.openSlug); };
+    });
+
+    const searchInput = $('#catalogSearch', mainEl);
+    const clearBtn = $('#btnClearSearch', mainEl);
+    const pills = $('#catPills', mainEl);
+
+    const syncFilterUi = () => {
+      if (searchInput && searchInput.value !== state.search) searchInput.value = state.search;
+      if (clearBtn) clearBtn.hidden = !state.search;
+      if (pills) {
+        pills.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === state.category));
+      }
+    };
+
     const renderCards = () => {
       const q = state.search.trim().toLowerCase();
       const filtered = activeSystems.filter(s => {
-        if (state.category !== 'Бүгд' && s.category !== state.category) return false;
+        const sCat = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
+        if (state.category !== 'Бүгд' && sCat !== state.category) return false;
         if (!q) return true;
-        const hay = [s.title, s.category, s.description, s.slug].join(' ').toLowerCase();
+        const hay = [s.title, sCat, s.description, s.slug].join(' ').toLowerCase();
         return hay.includes(q);
       });
 
@@ -1044,26 +1272,53 @@
           '<div class="box empty-box">' +
             '<div class="k">Хайлтын үр дүн</div>' +
             '<h2>Тохирох хичээл олдсонгүй</h2>' +
-            '<p>Хайлтын түлхүүр үг эсвэл ангиллаа өөрчлөөд дахин оролдоно уу.</p>' +
+            '<p>Хайлтын түлхүүр үг эсвэл сонгосон ангиллаа өөрчлөөд дахин оролдоно уу.</p>' +
+            '<button type="button" class="alt" id="btnResetFilter">Шүүлтүүр цэвэрлэх</button>' +
           '</div>';
+        const resetBtn = $('#btnResetFilter', wrap);
+        if (resetBtn) {
+          resetBtn.onclick = () => {
+            state.search = '';
+            state.category = 'Бүгд';
+            syncFilterUi();
+            renderCards();
+            if (searchInput) searchInput.focus();
+          };
+        }
         return;
       }
 
       wrap.innerHTML = '<div class="grid">' + filtered.map(s => {
-        const act = state.activityMap[s.id];
-        const pct = act ? Math.min(100, Math.max(0, Number(act.watched_pct) || 0)) : 0;
-        const done = Boolean((act && act.completed_at) || pct >= 100);
-        const btnLabel = done ? 'Дахин үзэх' : (pct > 0 ? 'Үргэлжлүүлэх' : 'Хичээл үзэх');
-        return '<article class="box">' +
-          '<div class="k">' + esc(s.category || 'Цахим сургалт') + '</div>' +
+        const act = state.activityMap[s.id] || null;
+        const pct = getLessonPct(s.id, act);
+        const done = isLessonCompleted(act);
+        const resume = getLessonResumeInfo(s.id, act);
+        const sCat = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
+        const hasPdf = Boolean(s.guide_pdf_url);
+
+        let statusBadge = '<span class="badge-new">Шинэ</span>';
+        if (done) statusBadge = '<span class="badge-done">Дууссан ✓</span>';
+        else if (pct > 0 || resume.pos > 5) statusBadge = '<span class="badge-prog">Үзэж байгаа · ' + pct + '%</span>';
+
+        const btnLabel = done
+          ? 'Дахин үзэх'
+          : (resume.pos > 5 ? (formatTimestamp(resume.pos) + '-оос үргэлжлүүлэх') : (pct > 0 ? 'Үргэлжлүүлэх' : 'Хичээл үзэх'));
+
+        return '<article class="box lesson-card">' +
+          '<div class="card-top-row">' +
+            '<span class="cat-badge">' + esc(sCat) + '</span>' +
+            statusBadge +
+          '</div>' +
           '<h3>' + esc(s.title) + '</h3>' +
           '<p>' + esc(s.description || 'Энэ системийн алхамчилсан видео заавар.') + '</p>' +
           '<div class="card-meta">' +
-            '<span>' + esc(s.duration || 'Видео') + ' · ' + pct + '% үзсэн</span>' +
-            (done ? '<span class="badge-done">Дууссан ✓</span>' : '') +
+            '<span class="card-dur">' + esc(s.duration || 'Видео') + '</span>' +
+            (hasPdf
+              ? '<span class="pdf-pill"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>PDF гарын авлага</span>'
+              : '') +
           '</div>' +
-          '<div class="card-prog" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-          '<button type="button" data-open-slug="' + esc(s.slug) + '">' + btnLabel + '</button>' +
+          '<div class="card-prog' + (done ? ' is-done' : '') + '" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
+          '<button type="button" data-open-slug="' + esc(s.slug) + '">' + esc(btnLabel) + '</button>' +
         '</article>';
       }).join('') + '</div>';
 
@@ -1072,19 +1327,26 @@
       });
     };
 
-    const searchInput = $('#catalogSearch', mainEl);
     if (searchInput) {
       searchInput.addEventListener('input', () => {
         state.search = searchInput.value;
+        if (clearBtn) clearBtn.hidden = !state.search;
         renderCards();
       });
     }
-    const pills = $('#catPills', mainEl);
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        state.search = '';
+        syncFilterUi();
+        renderCards();
+        if (searchInput) searchInput.focus();
+      };
+    }
     if (pills) {
       pills.querySelectorAll('[data-cat]').forEach(btn => {
         btn.onclick = () => {
           state.category = btn.dataset.cat;
-          pills.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b === btn));
+          syncFilterUi();
           renderCards();
         };
       });
@@ -1111,9 +1373,17 @@
 
     const myVersion = state.routeVersion;
     const vid = parseVideoSource(sys.video_url);
-    const act = state.activityMap[sys.id] || { spent_ms: 0, watched_pct: 0, last_position: 0, completed_at: null };
+    const act = state.activityMap[sys.id] || {
+      spent_ms: 0, watched_pct: 0, last_position: 0, last_position_seconds: 0,
+      duration_seconds: 0, completed: false, completed_at: null
+    };
+    const resumeInfo = getLessonResumeInfo(sys.id, act);
+    const initialDone = isLessonCompleted(act);
+    const initialPct = getLessonPct(sys.id, act);
     const steps = Array.isArray(sys.steps) ? sys.steps.filter(Boolean) : [];
     const sysQuestions = state.questions.filter(q => q.system_id === sys.id);
+    const pdfUrl = (sys.guide_pdf_url || '').trim();
+    const pdfName = (sys.guide_pdf_name || '').trim() || (pdfUrl ? extractFilenameFromUrl(pdfUrl) : '');
 
     let playerHtml = '<div class="video-empty">Видео холбоос хараахан оруулаагүй байна.</div>';
     if (vid.kind === 'youtube') {
@@ -1122,20 +1392,55 @@
       playerHtml = '<video id="lessonVideo" controls playsinline preload="metadata" src="' + esc(vid.src) + '"></video>';
     }
 
+    const shouldShowResumeInit = vid.kind === 'video' && resumeInfo.pos > 5 && (!resumeInfo.dur || resumeInfo.pos < resumeInfo.dur - 5);
+
+    const resumeBannerHtml = vid.kind === 'video'
+      ? '<div id="resumeBanner" class="resume-banner"' + (shouldShowResumeInit ? '' : ' hidden') + '>' +
+          '<div class="resume-banner-text">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' +
+            '<span>Өмнө зогссон <strong id="resumeTsLabel">' + esc(formatTimestamp(resumeInfo.pos)) + '</strong>-оос үргэлжлүүллээ</span>' +
+          '</div>' +
+          '<button type="button" class="alt btn-sm" id="btnRestartVideo">Эхнээс нь үзэх</button>' +
+        '</div>'
+      : '';
+
+    const pdfCardHtml = pdfUrl
+      ? '<div class="pdf-guide-card">' +
+          '<div class="pdf-guide-left">' +
+            '<div class="pdf-guide-ico" aria-hidden="true">' +
+              '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' +
+            '</div>' +
+            '<div class="pdf-guide-info">' +
+              '<div class="pdf-guide-eyebrow">PDF ГАРЫН АВЛАГА</div>' +
+              '<div class="pdf-guide-name">' + esc(pdfName) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pdf-guide-actions">' +
+            '<a class="pdf-btn-primary" href="' + esc(pdfUrl) + '" target="_blank" rel="noopener noreferrer" download="' + esc(pdfName) + '">' +
+              '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+              '<span>PDF татах</span>' +
+            '</a>' +
+            '<a class="pdf-btn-sec" href="' + esc(pdfUrl) + '" target="_blank" rel="noopener noreferrer">Шинэ цонхоор нээх</a>' +
+          '</div>' +
+        '</div>'
+      : '';
+
     mainEl.innerHTML =
       '<a class="back-link" href="#/">← Бүх хичээл</a>' +
       '<div class="lesson-head">' +
-        '<div class="k">' + esc(sys.category || 'Цахим сургалт') + '</div>' +
+        '<div class="k">' + esc(sys.category || 'Ерөнхий') + '</div>' +
         '<h2>' + esc(sys.title) + '</h2>' +
         '<div class="lesson-stats">' +
-          '<span id="watchStatText">' + esc(sys.duration || 'Видео') + ' · ' + (act.watched_pct || 0) + '% үзсэн · ' + esc(formatDurationMs(act.spent_ms || 0)) + '</span>' +
-          (act.completed_at ? '<span class="badge-done" id="doneBadge">Дууссан ✓</span>' : '<span class="badge-done" id="doneBadge" hidden>Дууссан ✓</span>') +
+          '<span id="watchStatText">' + esc(sys.duration || 'Видео') + ' · ' + initialPct + '% үзсэн · ' + esc(formatDurationMs(act.spent_ms || 0)) + '</span>' +
+          (initialDone ? '<span class="badge-done" id="doneBadge">Дууссан ✓</span>' : '<span class="badge-done" id="doneBadge" hidden>Дууссан ✓</span>') +
           (vid.kind === 'youtube'
-            ? '<button type="button" class="alt btn-sm" id="btnMarkComplete">' + (act.completed_at ? 'Дууссан ✓' : 'Үзсэн гэж тэмдэглэх') + '</button>'
+            ? '<button type="button" class="alt btn-sm" id="btnMarkComplete">' + (initialDone ? 'Дууссан ✓' : 'Үзсэн гэж тэмдэглэх') + '</button>'
             : '') +
         '</div>' +
       '</div>' +
       '<div class="video-shell">' + playerHtml + '</div>' +
+      resumeBannerHtml +
+      pdfCardHtml +
       '<div class="box">' +
         (sys.description ? '<p>' + esc(sys.description) + '</p>' : '') +
         (steps.length
@@ -1159,10 +1464,11 @@
         '<div id="qaList" class="qa-list">' + renderQuestionItems(sysQuestions) + '</div>' +
       '</div>';
 
-    // ----- Watch-time tracking -----
+    // ----- Watch-time tracking & auto-resume -----
     let localSpentMs = Number(act.spent_ms) || 0;
-    let localPct = Number(act.watched_pct) || 0;
-    let localDone = Boolean(act.completed_at);
+    let localPct = initialPct;
+    let localDone = initialDone;
+    let lastSyncedPosSec = resumeInfo.pos;
 
     const refreshStatUi = () => {
       const el = $('#watchStatText', mainEl);
@@ -1173,24 +1479,38 @@
       if (btnDone && localDone) btnDone.textContent = 'Дууссан ✓';
     };
 
-    const sendHeartbeat = async (deltaMs, pct, pos, completed) => {
+    const sendHeartbeat = async (deltaMs, pct, pos, completed, durSec, forceSync = false) => {
+      const posSec = Math.max(0, Math.round(Number(pos) || 0));
+      const safeDur = Math.max(0, Math.round(Number(durSec) || resumeInfo.dur || 0));
+      saveLocalResume(sys.id, posSec, safeDur);
+
       if (!learnerIdentity() && !hasLearnerToken()) return;
       const safeDelta = Math.max(0, Math.min(Math.round(deltaMs || 0), 60000));
-      const safePct = Math.max(localPct, Math.min(100, Math.round(pct || 0)));
-      const done = Boolean(localDone || completed || safePct >= 85);
-      if (safeDelta <= 0 && safePct === localPct && done === localDone) return;
+      const calcPct = safeDur > 0 ? Math.min(100, Math.round((posSec / safeDur) * 100)) : 0;
+      const safePct = Math.max(localPct, Math.min(100, Math.round(Math.max(pct || 0, calcPct))));
+      const done = Boolean(localDone || completed || safePct >= 85 || (safeDur > 0 && posSec >= Math.round(safeDur * 0.85)));
+      const posChanged = Math.abs(posSec - lastSyncedPosSec) >= 2;
+      if (!forceSync && safeDelta <= 0 && safePct === localPct && done === localDone && !posChanged) return;
 
       localSpentMs += safeDelta;
       localPct = done ? 100 : safePct;
       localDone = done;
+      lastSyncedPosSec = posSec;
+
+      const nowIso = new Date().toISOString();
       state.activityMap[sys.id] = {
         user_id: learnerIdentity() || null,
         system_id: sys.id,
         spent_ms: localSpentMs,
+        watched_seconds: Math.floor(localSpentMs / 1000),
         watched_pct: localPct,
-        last_position: pos || (act.last_position || 0),
-        completed_at: done ? (act.completed_at || new Date().toISOString()) : null,
-        updated_at: new Date().toISOString()
+        last_position: posSec,
+        last_position_seconds: posSec,
+        duration_seconds: safeDur,
+        completed: done,
+        completed_at: done ? (act.completed_at || nowIso) : null,
+        updated_at: nowIso,
+        last_watched_at: nowIso
       };
       refreshStatUi();
 
@@ -1201,16 +1521,20 @@
             p_system_id: sys.id,
             p_delta_ms: safeDelta,
             p_watched_pct: localPct,
-            p_last_position: Number(pos) || 0,
-            p_completed: done
+            p_last_position: posSec,
+            p_completed: done,
+            p_position_seconds: posSec,
+            p_duration_seconds: safeDur
           });
         } else {
           await sb.rpc('record_training_watch', {
             p_system_id: sys.id,
             p_delta_ms: safeDelta,
             p_watched_pct: localPct,
-            p_last_position: Number(pos) || 0,
-            p_completed: done
+            p_last_position: posSec,
+            p_completed: done,
+            p_position_seconds: posSec,
+            p_duration_seconds: safeDur
           });
         }
       } catch (_) {}
@@ -1220,25 +1544,51 @@
 
     if (vid.kind === 'video') {
       const video = $('#lessonVideo', mainEl);
+      const resumeBanner = $('#resumeBanner', mainEl);
+      const resumeTsLabel = $('#resumeTsLabel', mainEl);
+      const btnRestart = $('#btnRestartVideo', mainEl);
       let playStartAt = 0;
       let timerId = null;
+      let lastTimeUpdateSync = 0;
+      let didAutoSeek = false;
 
-      const flushVideo = (isEnded = false) => {
+      const flushVideo = (isEnded = false, forceSync = false) => {
         const now = performance.now();
         const delta = playStartAt ? (now - playStartAt) : 0;
         if (playStartAt) playStartAt = now;
-        const dur = Number(video.duration) || 0;
-        const cur = Number(video.currentTime) || 0;
+        const dur = Number(video.duration) || resumeInfo.dur || 0;
+        const cur = isEnded && dur > 0 ? dur : (Number(video.currentTime) || 0);
         const pct = isEnded ? 100 : (dur > 0 ? Math.round((cur / dur) * 100) : localPct);
-        sendHeartbeat(delta, pct, cur, isEnded);
+        sendHeartbeat(delta, pct, cur, isEnded, dur, forceSync);
       };
 
-      video.addEventListener('loadedmetadata', () => {
-        const prevPos = Number(act.last_position) || 0;
-        if (prevPos > 1 && video.duration && prevPos < video.duration - 2) {
-          try { video.currentTime = prevPos; } catch (_) {}
+      const applyAutoResume = () => {
+        if (didAutoSeek) return;
+        const savedPos = resumeInfo.pos;
+        const dur = Number(video.duration) || 0;
+        if (savedPos > 5 && (!dur || savedPos < dur - 5)) {
+          didAutoSeek = true;
+          try { video.currentTime = savedPos; } catch (_) {}
+          if (resumeTsLabel) resumeTsLabel.textContent = formatTimestamp(savedPos);
+          if (resumeBanner) resumeBanner.hidden = false;
+        } else if (resumeBanner) {
+          resumeBanner.hidden = true;
         }
-      });
+      };
+
+      video.addEventListener('loadedmetadata', applyAutoResume);
+      if (video.readyState >= 1) applyAutoResume();
+
+      if (btnRestart) {
+        btnRestart.onclick = () => {
+          didAutoSeek = true;
+          try { video.currentTime = 0; } catch (_) {}
+          if (resumeBanner) resumeBanner.hidden = true;
+          const dur = Number(video.duration) || resumeInfo.dur || 0;
+          sendHeartbeat(0, localPct, 0, localDone, dur, true);
+          video.play().catch(() => {});
+        };
+      }
 
       video.addEventListener('playing', () => {
         playStartAt = performance.now();
@@ -1248,27 +1598,42 @@
         }, 10000);
       });
 
+      video.addEventListener('timeupdate', () => {
+        const now = performance.now();
+        if (!video.paused && now - lastTimeUpdateSync >= 10000) {
+          lastTimeUpdateSync = now;
+          flushVideo(false);
+        }
+      });
+
       video.addEventListener('pause', () => {
-        flushVideo(false);
+        flushVideo(false, true);
         playStartAt = 0;
         clearInterval(timerId);
       });
 
       video.addEventListener('ended', () => {
-        flushVideo(true);
+        flushVideo(true, true);
         playStartAt = 0;
         clearInterval(timerId);
       });
 
       const onHide = () => {
-        if (!video.paused) flushVideo(false);
+        if (Number(video.currentTime) > 0 || !video.paused) flushVideo(false, true);
         playStartAt = 0;
       };
+      const onVis = () => {
+        if (document.visibilityState === 'hidden') onHide();
+      };
       window.addEventListener('pagehide', onHide);
+      window.addEventListener('beforeunload', onHide);
+      document.addEventListener('visibilitychange', onVis);
       cleanups.push(() => {
         clearInterval(timerId);
         onHide();
         window.removeEventListener('pagehide', onHide);
+        window.removeEventListener('beforeunload', onHide);
+        document.removeEventListener('visibilitychange', onVis);
       });
     } else if (vid.kind === 'youtube') {
       let lastTick = performance.now();
@@ -1276,7 +1641,7 @@
         const now = performance.now();
         if (document.visibilityState === 'visible') {
           const delta = now - lastTick;
-          if (delta >= 2000) sendHeartbeat(delta, Math.max(localPct, 10), 0, false);
+          if (delta >= 2000) sendHeartbeat(delta, Math.max(localPct, 10), 0, false, 0);
         }
         lastTick = now;
       };
@@ -1294,7 +1659,7 @@
       const btnMark = $('#btnMarkComplete', mainEl);
       if (btnMark) {
         btnMark.onclick = async () => {
-          await sendHeartbeat(0, 100, 0, true);
+          await sendHeartbeat(0, 100, 0, true, 0, true);
           toast('Хичээлийг үзсэн гэж тэмдэглэлээ', 'ok');
         };
       }
@@ -1513,8 +1878,8 @@
           state.systems.map(s =>
             '<tr>' +
               '<td>' + esc(s.sort_order ?? 0) + '</td>' +
-              '<td class="td-wrap"><strong>' + esc(s.title) + '</strong><br><small>' + esc(s.slug) + '</small></td>' +
-              '<td>' + esc(s.category || '—') + '</td>' +
+              '<td class="td-wrap"><strong>' + esc(s.title) + '</strong>' + (s.guide_pdf_url ? ' <span class="pdf-pill pdf-pill-sm">PDF</span>' : '') + '<br><small>' + esc(s.slug) + '</small></td>' +
+              '<td><span class="cat-badge">' + esc(s.category || 'Ерөнхий') + '</span></td>' +
               '<td>' + esc(s.duration || '—') + '</td>' +
               '<td>' + (s.is_active !== false ? '<span class="badge-done">Идэвхтэй</span>' : '<span class="badge-pending">Нуусан</span>') + '</td>' +
               '<td><div class="row-actions">' +
@@ -1972,8 +2337,9 @@
       sessionUploads: []
     };
 
-    const cleanupOrphans = async (savedUrl) => {
-      const unused = vidUI.sessionUploads.filter(p => !savedUrl || (!savedUrl.endsWith('/' + p) && !savedUrl.includes('/' + p)));
+    const cleanupOrphans = async (savedVideoUrl, savedPdfUrl) => {
+      const keep = [savedVideoUrl, savedPdfUrl].filter(Boolean);
+      const unused = vidUI.sessionUploads.filter(p => !keep.some(u => u.endsWith('/' + p) || u.includes('/' + p)));
       if (!unused.length) return;
       try { await sb.storage.from(VIDEO_BUCKET).remove(unused); } catch (_) {}
     };
@@ -1990,11 +2356,12 @@
           '</label>' +
           '<div class="form-grid-2">' +
             '<label class="field-label">Ангилал' +
-              '<select id="sysCat">' +
-                ['Иргэдэд', 'Аж ахуйн нэгжид', 'Төрийн албан хаагчдад'].map(c =>
-                  '<option value="' + esc(c) + '"' + (existing && existing.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'
+              '<input id="sysCat" type="text" list="sysCatList" value="' + esc(existing ? (existing.category || 'Ерөнхий') : 'Ерөнхий') + '" placeholder="Жнь: E-Mongolia">' +
+              '<datalist id="sysCatList">' +
+                Array.from(new Set([...CATEGORY_PRESETS, ...state.systems.map(x => x.category).filter(Boolean)])).map(c =>
+                  '<option value="' + esc(c) + '"></option>'
                 ).join('') +
-              '</select>' +
+              '</datalist>' +
             '</label>' +
             '<label class="field-label">Хугацаа' +
               '<input id="sysDur" type="text" value="' + esc(existing ? (existing.duration || '') : '') + '" placeholder="Жнь: 03:45">' +
@@ -2036,6 +2403,27 @@
               '<div id="vidPreview" class="vid-preview" hidden></div>' +
             '</div>' +
             '<div id="vidErr" class="msg-err" role="alert"></div>' +
+          '</div>' +
+          '<div class="pdf-admin-box">' +
+            '<strong style="display:block;font-size:14px;margin-bottom:8px">PDF гарын авлага (сонголтоор)</strong>' +
+            '<input id="pdfFileInput" type="file" accept="application/pdf,.pdf" hidden>' +
+            '<div class="pdf-admin-row">' +
+              '<button type="button" class="alt btn-sm" id="btnUploadPdf">PDF файл хуулах (25 MB хүртэл)</button>' +
+              '<button type="button" class="btn-danger btn-sm" id="btnClearPdf"' + (existing && existing.guide_pdf_url ? '' : ' hidden') + '>Устгах</button>' +
+            '</div>' +
+            '<div id="pdfStatus" class="vid-status" hidden></div>' +
+            '<div id="pdfAttached" class="pdf-attached"' + (existing && existing.guide_pdf_url ? '' : ' hidden') + '>' +
+              '<span>Хавсаргасан: <strong id="pdfAttachedName">' + esc(existing ? (existing.guide_pdf_name || (existing.guide_pdf_url ? extractFilenameFromUrl(existing.guide_pdf_url) : '')) : '') + '</strong></span>' +
+            '</div>' +
+            '<div class="form-grid-2" style="margin-top:10px">' +
+              '<label class="field-label" style="margin:0">PDF холбоос (эсвэл шууд хуулна)' +
+                '<input id="sysPdfUrl" type="url" value="' + esc(existing ? (existing.guide_pdf_url || '') : '') + '" placeholder="https://.../guide.pdf">' +
+              '</label>' +
+              '<label class="field-label" style="margin:0">Файлын харагдах нэр' +
+                '<input id="sysPdfName" type="text" value="' + esc(existing ? (existing.guide_pdf_name || '') : '') + '" placeholder="Жнь: E-Mongolia заавар.pdf">' +
+              '</label>' +
+            '</div>' +
+            '<div id="pdfErr" class="msg-err" role="alert"></div>' +
           '</div>' +
           '<div class="modal-actions">' +
             '<button type="button" class="alt" data-close>Болих</button>' +
@@ -2151,24 +2539,107 @@
       fileInput.value = '';
     };
 
+    // PDF Guide upload wiring
+    const pdfFileInput = $('#pdfFileInput', modalRoot);
+    const btnUploadPdf = $('#btnUploadPdf', modalRoot);
+    const btnClearPdf = $('#btnClearPdf', modalRoot);
+    const pdfStatus = $('#pdfStatus', modalRoot);
+    const pdfAttached = $('#pdfAttached', modalRoot);
+    const pdfAttachedName = $('#pdfAttachedName', modalRoot);
+    const pdfUrlInput = $('#sysPdfUrl', modalRoot);
+    const pdfNameInput = $('#sysPdfName', modalRoot);
+    const pdfErrEl = $('#pdfErr', modalRoot);
+
+    const syncPdfUi = () => {
+      const u = pdfUrlInput.value.trim();
+      const n = pdfNameInput.value.trim() || (u ? extractFilenameFromUrl(u) : '');
+      btnClearPdf.hidden = !u;
+      pdfAttached.hidden = !u;
+      if (pdfAttachedName) pdfAttachedName.textContent = n;
+    };
+
+    pdfUrlInput.addEventListener('input', syncPdfUi);
+    pdfNameInput.addEventListener('input', syncPdfUi);
+    btnUploadPdf.onclick = () => pdfFileInput.click();
+    btnClearPdf.onclick = () => {
+      pdfUrlInput.value = '';
+      pdfNameInput.value = '';
+      pdfErrEl.textContent = '';
+      syncPdfUi();
+    };
+
+    pdfFileInput.onchange = async () => {
+      const f = pdfFileInput.files && pdfFileInput.files[0];
+      pdfFileInput.value = '';
+      if (!f || vidUI.uploading) return;
+      pdfErrEl.textContent = '';
+      const ext = fileExt(f.name);
+      if (ext !== 'pdf' && f.type !== 'application/pdf') {
+        pdfErrEl.textContent = 'Зөвхөн .pdf форматтай файл хуулах боломжтой.';
+        return;
+      }
+      if (f.size > PDF_MAX_BYTES) {
+        pdfErrEl.textContent = 'PDF файлын хэмжээ ' + formatBytes(f.size) + ' байна. 25 MB хүртэлх файл хуулна уу.';
+        return;
+      }
+      const path = 'guides/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '-' + safeVideoName(f.name).replace(/\.[^.]+$/, '') + '.pdf';
+      vidUI.uploading = true;
+      saveBtn.disabled = true;
+      btnUploadPdf.disabled = true;
+      pdfStatus.hidden = false;
+      pdfStatus.innerHTML = '<span class="vid-spin"></span><span>PDF хуулж байна… ' + esc(f.name) + ' (' + formatBytes(f.size) + ')</span>';
+
+      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, f, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: 'application/pdf'
+      });
+
+      vidUI.uploading = false;
+      saveBtn.disabled = false;
+      btnUploadPdf.disabled = false;
+      pdfStatus.hidden = true;
+
+      if (!$('#sysForm', modalRoot)) {
+        if (!error) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
+        return;
+      }
+      if (error) {
+        pdfErrEl.textContent = 'PDF хуулахад алдаа гарлаа: ' + error.message;
+        return;
+      }
+      const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
+      const publicUrl = pub && pub.publicUrl ? pub.publicUrl : '';
+      vidUI.sessionUploads.push(path);
+      pdfUrlInput.value = publicUrl;
+      pdfNameInput.value = f.name;
+      syncPdfUi();
+      toast('PDF гарын авлага амжилттай хуулагдлаа', 'ok');
+    };
+
     $('#sysForm', modalRoot).onsubmit = async e => {
       e.preventDefault();
-      if (vidUI.uploading) { toast('Видео хуулж дуустал түр хүлээнэ үү', 'err'); return; }
+      if (vidUI.uploading) { toast('Файл хуулж дуустал түр хүлээнэ үү', 'err'); return; }
       const title = $('#sysTitle', modalRoot).value.trim();
       if (!title) return;
       const steps = $('#sysSteps', modalRoot).value.split('\n').map(s => s.trim()).filter(Boolean);
       const videoUrl = urlInput.value.trim();
+      const pdfUrl = pdfUrlInput.value.trim();
+      const pdfName = pdfNameInput.value.trim() || (pdfUrl ? extractFilenameFromUrl(pdfUrl) : '');
+      const catVal = ($('#sysCat', modalRoot).value || '').trim() || 'Ерөнхий';
 
       const payload = {
         title,
         slug: isEdit ? existing.slug : slugify(title),
-        category: $('#sysCat', modalRoot).value,
+        category: catVal,
         duration: $('#sysDur', modalRoot).value.trim() || 'Видео',
         sort_order: Number($('#sysOrder', modalRoot).value) || 0,
         is_active: $('#sysActive', modalRoot).value === 'true',
         description: $('#sysDesc', modalRoot).value.trim(),
         steps,
         video_url: videoUrl,
+        guide_pdf_url: pdfUrl || null,
+        guide_pdf_name: pdfUrl ? pdfName : null,
         icon: isEdit ? (existing.icon || 'globe') : 'globe',
         updated_at: new Date().toISOString()
       };
@@ -2186,7 +2657,7 @@
         return;
       }
 
-      await cleanupOrphans(videoUrl);
+      await cleanupOrphans(videoUrl, pdfUrl);
       modalCleanup = null;
       await loadPortalData(true);
       closeModal();
