@@ -6,23 +6,49 @@
   const STORAGE_KEY = 'ttsuzg_training_session_v1';
   const PENDING_KEY = 'ttsuzg_pending_profile_v1';
   const LEARNER_TOKEN_KEY = 'ttsuzg_learner_token_v1';
+  const RESUME_KEY_PREFIX = 'ttsuzg_resume_v1_';
   const VIDEO_BUCKET = 'training-videos';
   const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
-  const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
   const PDF_MAX_BYTES = 25 * 1024 * 1024;
-  const RESUME_KEY_PREFIX = 'ttsuzg_resume_v1_';
-  const CATEGORY_PRESETS = [
-    'E-Mongolia',
-    'Тоон гарын үсэг',
-    'Кибер аюулгүй байдал',
-    'Төрийн цахим үйлчилгээ',
-    'ХУРДАН',
-    'Ерөнхий'
-  ];
+  const IMG_MAX_BYTES = 5 * 1024 * 1024;
+  const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
+  const IMG_EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const CATEGORY_PRESETS = ['E-Mongolia', 'Тоон гарын үсэг', 'Кибер аюулгүй байдал', 'Төрийн цахим үйлчилгээ', 'ХУРДАН', 'Ерөнхий'];
+  const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
   const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true }
   });
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const mainEl = $('#main');
+  const headerEl = $('#siteHeader');
+  const footerEl = $('#siteFooter');
+  const topNavEl = $('#topNav');
+  const topRightEl = $('#topRight');
+  const topLoadEl = $('#topLoad');
+  const modalRoot = $('#modalRoot');
+  const toastHost = $('#toastHost');
+  const yearEl = $('#year');
+  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+
+  const ICO = {
+    play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.25-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14z"/></svg>',
+    playSm: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.25-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14z"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    pdf: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    download: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    external: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+    chevronDown: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
+    check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+    clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    resume: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
+    book: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+    plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    logout: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+    trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
+  };
 
   const state = {
     authUser: null,
@@ -34,18 +60,16 @@
     isAdmin: false,
     systems: [],
     questions: [],
-    activityMap: {}, // system_id -> { spent_ms, watched_pct, last_position, completed_at, updated_at }
+    activityMap: {},
     loadedData: false,
-    // Catalog
     search: '',
     category: 'Бүгд',
-    // Gate / OTP
-    gateTab: 'login', // 'login' | 'register'
-    otpStep: 'form',  // 'form' | 'code'
+    sort: 'order',
+    gateTab: 'login',
+    otpStep: 'form',
     otpName: '',
     otpPhone: '',
     otpEmail: '',
-    otpConsent: true,
     otpError: '',
     otpNameError: '',
     otpPhoneError: '',
@@ -53,317 +77,119 @@
     otpBusy: false,
     otpResendLeft: 0,
     otpTimerId: null,
-    // Admin
-    adminTab: 'systems', // 'systems' | 'questions' | 'report'
+    lessonDetailTab: 'overview',
+    lessonSideTab: 'notes',
+    playbackRate: 1,
+    adminTab: 'systems',
     adminQFilter: 'all',
-    adminQSystem: 'all',
-    reportPreset: '30d', // '7d' | '30d' | 'all' | 'custom'
-    reportFrom: ubDateStr(-29),
-    reportUntil: ubDateStr(0),
-    // Route cleanup
-    cleanup: () => {},
-    routeVersion: 0
+    reportPreset: '30d',
+    reportFrom: '',
+    reportUntil: '',
+    reportSearch: '',
+    routeVersion: 0,
+    cleanups: [],
+    modalOnClose: null
   };
 
-  const $ = (sel, root = document) => root.querySelector(sel);
-  const mainEl = $('#main');
-  const navEl = $('#nav');
-  const modalRoot = $('#modalRoot');
-  const toastHost = $('#toastHost');
-
-  // ---------- Helpers ----------
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  }
-
-  function ubNowMs() {
-    return Date.now() + 8 * 3600 * 1000;
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function ubDateStr(offsetDays = 0) {
-    return new Date(ubNowMs() + offsetDays * 86400000).toISOString().slice(0, 10);
+    const d = new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
   }
+  state.reportFrom = ubDateStr(-29);
+  state.reportUntil = ubDateStr(0);
 
   function formatUbDateTime(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '—';
-    return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
-  }
-
-  function formatDurationMs(ms) {
-    const n = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
-    const h = Math.floor(n / 3600);
-    const m = Math.floor(n / 60) % 60;
-    const s = n % 60;
-    return h + ' цаг ' + m + ' мин ' + s + ' сек';
+    if (!iso) return '';
+    const d = new Date(Date.parse(iso) + 8 * 3600 * 1000);
+    if (isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return d.getUTCFullYear() + '.' + pad(d.getUTCMonth() + 1) + '.' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
   }
 
   function formatTimestamp(sec) {
-    const total = Math.max(0, Math.floor(Number(sec) || 0));
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    const mm = String(m).padStart(2, '0');
-    const ss = String(s).padStart(2, '0');
-    return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return h > 0 ? (h + ':' + pad(m) + ':' + pad(r)) : (pad(m) + ':' + pad(r));
   }
 
   function formatCompactDurationMs(ms) {
     const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
-    if (totalSec === 0) return '0 мин';
-    if (totalSec < 60) return '< 1 мин';
+    if (totalSec < 60) return totalSec + ' сек';
     const totalMin = Math.floor(totalSec / 60);
+    const remSec = totalSec % 60;
+    if (totalMin < 60) return remSec > 0 ? (totalMin + ' мин ' + remSec + ' сек') : (totalMin + ' мин');
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;
-    if (h > 0) return m > 0 ? (h + ' ц ' + m + ' мин') : (h + ' ц');
-    return totalMin + ' мин';
+    return m > 0 ? (h + ' цаг ' + m + ' мин') : (h + ' цаг');
+  }
+
+  function formatShortMinutesMs(ms) {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (totalSec < 60) return totalSec === 0 ? '0 мин' : (totalSec + ' сек');
+    const min = Math.round(totalSec / 60);
+    if (min < 60) return min + ' мин';
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return m > 0 ? (h + 'ц ' + m + 'м') : (h + ' цаг');
+  }
+
+  function parseDurationLabelToSec(label) {
+    const s = String(label || '').trim();
+    const parts = s.split(':').map(n => parseInt(n, 10));
+    if (parts.some(isNaN)) return 0;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 0;
   }
 
   function extractFilenameFromUrl(url) {
+    if (!url) return 'Гарын авлага.pdf';
     try {
-      const u = new URL(url, location.href);
-      const raw = decodeURIComponent(u.pathname.split('/').pop() || '');
-      return raw.replace(/^\d+-[a-z0-9]+-/i, '') || 'Хичээлийн гарын авлага.pdf';
-    } catch (_) {
-      return 'Хичээлийн гарын авлага.pdf';
-    }
+      const clean = String(url).split('?')[0];
+      const seg = decodeURIComponent(clean.split('/').pop() || '');
+      return seg || 'Гарын авлага.pdf';
+    } catch (_) { return 'Гарын авлага.pdf'; }
   }
 
-  function resumeOwnerKey() {
-    const email = (state.phoneSession && state.phoneSession.email) || (state.authUser && state.authUser.email) || '';
-    const uid = (state.phoneSession && state.phoneSession.user_id) || (state.authUser && state.authUser.id) || 'anon';
-    return (email || uid).toLowerCase();
-  }
-
-  function loadLocalResume(sysId) {
-    if (!sysId) return null;
-    try {
-      const raw = localStorage.getItem(RESUME_KEY_PREFIX + resumeOwnerKey() + '::' + sysId);
-      if (!raw) return null;
-      const obj = JSON.parse(raw);
-      if (!obj || typeof obj !== 'object') return null;
-      return {
-        pos: Math.max(0, Math.floor(Number(obj.pos) || 0)),
-        dur: Math.max(0, Math.floor(Number(obj.dur) || 0)),
-        at: Number(obj.at) || 0
-      };
-    } catch (_) { return null; }
-  }
-
-  function saveLocalResume(sysId, posSec, durSec) {
-    if (!sysId) return;
-    try {
-      localStorage.setItem(RESUME_KEY_PREFIX + resumeOwnerKey() + '::' + sysId, JSON.stringify({
-        pos: Math.max(0, Math.floor(Number(posSec) || 0)),
-        dur: Math.max(0, Math.floor(Number(durSec) || 0)),
-        at: Date.now()
-      }));
-    } catch (_) {}
-  }
-
-  function getLessonResumeInfo(sysId, act) {
-    const local = loadLocalResume(sysId);
-    const dbPos = act ? Math.max(0, Math.floor(Number(act.last_position_seconds) || Number(act.last_position) || 0)) : 0;
-    const dbDur = act ? Math.max(0, Math.floor(Number(act.duration_seconds) || 0)) : 0;
-    const dbAt = act ? (new Date(act.last_watched_at || act.updated_at || 0).getTime() || 0) : 0;
-    if (local && (local.at > dbAt || (dbPos === 0 && local.pos > 0))) {
-      return { pos: local.pos, dur: Math.max(dbDur, local.dur), at: local.at };
-    }
-    return { pos: dbPos, dur: Math.max(dbDur, local ? local.dur : 0), at: dbAt };
-  }
-
-  function isLessonCompleted(act) {
-    if (!act) return false;
-    return Boolean(act.completed || act.completed_at || (Number(act.watched_pct) || 0) >= 85);
-  }
-
-  function getLessonPct(sysId, act) {
-    if (isLessonCompleted(act)) return 100;
-    const info = getLessonResumeInfo(sysId, act);
-    const rawPct = act ? (Number(act.watched_pct) || 0) : 0;
-    const calcPct = info.dur > 0 ? Math.round((info.pos / info.dur) * 100) : 0;
-    return Math.min(100, Math.max(0, Math.round(Math.max(rawPct, calcPct))));
-  }
-
-  function cleanDigits(val) {
-    return String(val || '').replace(/\D+/g, '').slice(0, 8);
-  }
-
-  function validName(n) {
-    const s = String(n || '').trim().replace(/\s+/g, ' ');
-    return s.length >= 2 && s.length <= 80;
-  }
-
-  function validEmail(e) {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
-  }
-
-  function maskPhone(d) {
-    const s = cleanDigits(d);
-    if (s.length < 4) return s;
-    return s.slice(0, 2) + '****' + s.slice(-2);
-  }
-
+  function cleanDigits(val) { return String(val || '').replace(/\D+/g, '').slice(0, 8); }
+  function validName(n) { return String(n || '').trim().length >= 2; }
+  function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim()); }
+  function maskPhone(d) { return d.length === 8 ? (d.slice(0, 4) + '-**' + d.slice(6, 8)) : d; }
   function slugify(str) {
     const map = {
-      а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'j',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',
-      н:'n',о:'o',ө:'u',п:'p',р:'r',с:'s',т:'t',у:'u',ү:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',
-      ш:'sh',щ:'sh',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'
+      'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'j','з':'z','и':'i','й':'i',
+      'к':'k','л':'l','м':'m','н':'n','о':'o','ө':'u','п':'p','р':'r','с':'s','т':'t','у':'u',
+      'ү':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'sh','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'
     };
-    return String(str || '').toLowerCase()
-      .split('').map(c => (c in map ? map[c] : c)).join('')
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || ('sys-' + Date.now().toString(36));
+    const out = String(str || '').toLowerCase()
+      .split('').map(ch => map[ch] !== undefined ? map[ch] : ch).join('')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    return out || ('lesson-' + Date.now().toString(36));
   }
 
-  function toast(msg, type = 'info') {
-    const el = document.createElement('div');
-    el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : '');
-    el.textContent = msg;
-    toastHost.appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'С';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
-  function loadLearnerToken() {
-    try { return localStorage.getItem(LEARNER_TOKEN_KEY) || ''; } catch (_) { return ''; }
-  }
-
-  function saveLearnerToken(token) {
-    state.learnerToken = token || '';
-    try {
-      if (token) localStorage.setItem(LEARNER_TOKEN_KEY, token);
-      else localStorage.removeItem(LEARNER_TOKEN_KEY);
-    } catch (_) {}
-  }
-
-  function hasLearnerToken() {
-    return Boolean(state.learnerToken);
-  }
-
-  function learnerIdentity() {
-    if (hasLearnerToken() && state.phoneSession && state.phoneSession.user_id) return state.phoneSession.user_id;
-    if (state.authUser && state.authUser.id && !state.isAdmin) return state.authUser.id;
-    if (state.authUser && state.authUser.id) return state.authUser.id;
-    return '';
-  }
-
-  let loadDepth = 0;
-  function setTopLoading(on) {
-    loadDepth += on ? 1 : -1;
-    if (loadDepth < 0) loadDepth = 0;
-    document.body.classList.toggle('is-loading', loadDepth > 0);
-  }
-
-  function spinnerHtml() {
-    return '<span class="btn-spinner" aria-hidden="true"></span>';
-  }
-
-  function busyLabel(busy, idle, loading) {
-    return busy ? (spinnerHtml() + '<span>' + loading + '</span>') : idle;
-  }
-
-  function setBtnBusy(btn, busy, loadingText) {
-    if (!btn) return;
-    if (busy) {
-      if (!btn.dataset.idleHtml) btn.dataset.idleHtml = btn.innerHTML;
-      btn.disabled = true;
-      btn.innerHTML = spinnerHtml() + '<span>' + loadingText + '</span>';
-    } else {
-      btn.disabled = false;
-      if (btn.dataset.idleHtml) {
-        btn.innerHTML = btn.dataset.idleHtml;
-        delete btn.dataset.idleHtml;
-      }
-    }
-  }
-
-  function bootLoaderHtml() {
-    return '<div class="boot-loader" role="status" aria-live="polite" aria-busy="true">' +
-      '<div class="boot-ring" aria-hidden="true"><img src="assets/emblem.svg" width="54" height="54" alt=""></div>' +
-      '<p>Сургалтын порталыг ачаалж байна…</p>' +
-      '<div class="boot-skel" aria-hidden="true"><span></span><span></span><span></span></div>' +
-    '</div>';
-  }
-
-  function loadPhoneSession() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const obj = JSON.parse(raw);
-      if (obj && obj.expires_at && Date.parse(obj.expires_at) < Date.now()) {
-        localStorage.removeItem(STORAGE_KEY);
-        return null;
-      }
-      return obj;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function savePhoneSession(sess) {
-    state.phoneSession = sess;
-    try {
-      if (sess) localStorage.setItem(STORAGE_KEY, JSON.stringify(sess));
-      else localStorage.removeItem(STORAGE_KEY);
-    } catch (_) {}
-  }
-
-  function savePendingProfile(p) {
-    try {
-      if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p));
-      else localStorage.removeItem(PENDING_KEY);
-    } catch (_) {}
-  }
-
-  function loadPendingProfile() {
-    try {
-      const raw = localStorage.getItem(PENDING_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function roleOf(user) {
-    return (user && user.app_metadata && user.app_metadata.role) || '';
-  }
-
-  function isStaffUser(user) {
-    const r = roleOf(user);
-    return r === 'admin' || r === 'staff';
-  }
-
-  function hasPortalAccess() {
-    return Boolean(state.isAdmin || state.phoneSession);
-  }
-
-  function authErrorMessage(err) {
-    const m = String((err && err.message) || err || '');
-    if (/rate limit|too many|security purposes|over_email_send_rate_limit/i.test(m)) {
-      return 'Хэт олон хүсэлт илгээгдлээ. 60 секунд хүлээгээд дахин оролдоно уу.';
-    }
-    if (/invalid.*otp|token.*expired|otp_expired|token has expired|invalid token/i.test(m)) {
-      return 'Баталгаажуулах код буруу эсвэл хугацаа нь дууссан байна. Шинэ код аваад дахин оролдоно уу.';
-    }
-    if (/invalid email/i.test(m)) return 'Имэйл хаягаа зөв оруулна уу.';
-    if (/network|fetch|503|failed to fetch/i.test(m)) return 'Сүлжээний холболт түр саатлаа. Хэдэн секундийн дараа дахин оролдоно уу.';
-    return m || 'Алдаа гарлаа. Дахин оролдоно уу.';
-  }
-
-  function parseVideoSource(url) {
-    const raw = String(url || '').trim();
-    if (!raw) return { kind: 'none', src: '' };
-    const ytMatch = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
-    if (ytMatch) {
-      return {
-        kind: 'youtube',
-        id: ytMatch[1],
-        src: 'https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0&modestbranding=1'
-      };
-    }
-    return { kind: 'video', src: raw };
+  function categoryVisual(cat) {
+    const key = String(cat || 'Ерөнхий');
+    if (/e-mongolia/i.test(key)) return { glow: 'rgba(37, 99, 235, 0.34)', code: 'E-MNG' };
+    if (/тоон|гарын үсэг/i.test(key)) return { glow: 'rgba(16, 185, 129, 0.3)', code: 'PKI / SIGN' };
+    if (/кибер|аюулгүй/i.test(key)) return { glow: 'rgba(217, 119, 6, 0.28)', code: 'SEC-OPS' };
+    if (/хурдан|khurdan/i.test(key)) return { glow: 'rgba(99, 102, 241, 0.32)', code: 'KHURDAN' };
+    return { glow: 'rgba(59, 130, 246, 0.26)', code: 'GOV-EDU' };
   }
 
   function formatBytes(n) {
@@ -372,82 +198,147 @@
     if (n >= 1024) return Math.round(n / 1024) + ' KB';
     return n + ' B';
   }
-
   function fileExt(name) {
     const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
     return m ? m[1] : '';
   }
-
-  function isStoredVideoUrl(url) {
-    return /\/storage\/v1\/object\/public\/training-videos\//.test(String(url || ''));
+  function safeStorageName(name, fallbackExt) {
+    const ext = fileExt(name) || fallbackExt;
+    const base = String(name || 'file').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 40) || 'file';
+    return Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '-' + base + '.' + ext;
   }
 
-  function safeVideoName(name) {
-    const ext = fileExt(name) || 'mp4';
-    let base = String(name || '').replace(/\.[^.]+$/, '');
-    base = slugify(base).replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'video';
-    return base + '.' + ext;
+  function parseVideoSource(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return { kind: 'none', src: '' };
+    const yt = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    if (yt) {
+      return { kind: 'youtube', id: yt[1], src: 'https://www.youtube-nocookie.com/embed/' + yt[1] + '?rel=0&modestbranding=1' };
+    }
+    return { kind: 'video', src: raw };
   }
 
-  // ---------- Learner profile upsert & session sync ----------
+  function setTopLoading(on) { if (topLoadEl) topLoadEl.classList.toggle('on', Boolean(on)); }
+
+  function toast(msg, type = 'info') {
+    if (!toastHost) return;
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = msg;
+    toastHost.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 160ms ease';
+      setTimeout(() => el.remove(), 180);
+    }, 3500);
+  }
+
+  function setBtnBusy(btn, busy, loadingText) {
+    if (!btn) return;
+    if (busy) {
+      if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>' + esc(loadingText || 'Ачаалж байна…');
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.origHtml) { btn.innerHTML = btn.dataset.origHtml; delete btn.dataset.origHtml; }
+    }
+  }
+
+  function loadLearnerToken() { try { return localStorage.getItem(LEARNER_TOKEN_KEY) || ''; } catch (_) { return ''; } }
+  function saveLearnerToken(token) {
+    state.learnerToken = token || '';
+    try { if (token) localStorage.setItem(LEARNER_TOKEN_KEY, token); else localStorage.removeItem(LEARNER_TOKEN_KEY); } catch (_) {}
+  }
+  function loadPhoneSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (obj && obj.expires_at && Date.parse(obj.expires_at) < Date.now()) { localStorage.removeItem(STORAGE_KEY); return null; }
+      return obj;
+    } catch (_) { return null; }
+  }
+  function savePhoneSession(sess) {
+    state.phoneSession = sess || null;
+    try { if (sess) localStorage.setItem(STORAGE_KEY, JSON.stringify(sess)); else localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  }
+  function savePendingProfile(p) {
+    try { if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p)); else localStorage.removeItem(PENDING_KEY); } catch (_) {}
+  }
+  function loadPendingProfile() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch (_) { return null; } }
+
+  function resumeOwnerKey() {
+    if (state.phoneSession && state.phoneSession.user_id) return state.phoneSession.user_id;
+    if (state.authUser && state.authUser.id) return state.authUser.id;
+    return 'guest';
+  }
+  function loadLocalResume(sysId) {
+    try {
+      const raw = localStorage.getItem(RESUME_KEY_PREFIX + resumeOwnerKey());
+      const map = raw ? JSON.parse(raw) : {};
+      return map[sysId] || null;
+    } catch (_) { return null; }
+  }
+  function saveLocalResume(sysId, posSec, durSec) {
+    try {
+      const key = RESUME_KEY_PREFIX + resumeOwnerKey();
+      const raw = localStorage.getItem(key);
+      const map = raw ? JSON.parse(raw) : {};
+      map[sysId] = { pos: Math.max(0, Math.floor(posSec || 0)), dur: Math.max(0, Math.floor(durSec || 0)), at: Date.now() };
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function getLessonResumeInfo(sysId, act) {
+    const a = act || state.activityMap[sysId] || null;
+    const loc = loadLocalResume(sysId);
+    const dbPos = a ? Math.max(0, Math.floor(Number(a.last_position_seconds || a.last_position || 0))) : 0;
+    const dbDur = a ? Math.max(0, Math.floor(Number(a.duration_seconds || 0))) : 0;
+    const dbAt = a && a.updated_at ? Date.parse(a.updated_at) : 0;
+    const useLoc = loc && (!dbAt || (loc.at || 0) > dbAt);
+    const pos = useLoc ? (loc.pos || 0) : dbPos;
+    const dur = Math.max(dbDur, loc ? (loc.dur || 0) : 0);
+    return { pos, dur, updatedAt: Math.max(dbAt, loc ? (loc.at || 0) : 0) };
+  }
+  function isLessonCompleted(act) {
+    if (!act) return false;
+    return Boolean(act.completed || act.completed_at || Number(act.watched_pct || 0) >= 85);
+  }
+  function getLessonPct(sysId, act) {
+    const a = act || state.activityMap[sysId];
+    if (isLessonCompleted(a)) return 100;
+    const fromDb = a ? Math.max(0, Math.min(100, Number(a.watched_pct || 0))) : 0;
+    const info = getLessonResumeInfo(sysId, a);
+    const fromPos = info.dur > 0 ? Math.min(100, Math.round((info.pos / info.dur) * 100)) : 0;
+    return Math.max(fromDb, fromPos);
+  }
+
+  function roleOf(user) {
+    if (!user) return '';
+    return String((user.app_metadata && user.app_metadata.role) || (user.user_metadata && user.user_metadata.role) || '').toLowerCase();
+  }
+  function isStaffUser(user) { const r = roleOf(user); return r === 'admin' || r === 'staff'; }
+  function hasPortalAccess() { return Boolean(state.isAdmin || state.phoneSession); }
+  function authErrorMessage(err) {
+    const m = String((err && err.message) || err || '');
+    if (/rate limit|too many|security purposes|over_email_send_rate_limit/i.test(m)) return 'Хэт олон хүсэлт илгээгдлээ. 60 секунд хүлээгээд дахин оролдоно уу.';
+    if (/invalid.*otp|token.*expired|otp_expired|token has expired|invalid token/i.test(m)) return 'Баталгаажуулах код буруу эсвэл хугацаа нь дууссан байна.';
+    if (/invalid email/i.test(m)) return 'Имэйл хаягаа зөв оруулна уу.';
+    if (/network|fetch|503|failed to fetch/i.test(m)) return 'Сүлжээний холболт түр саатлаа. Дахин оролдоно уу.';
+    return m || 'Алдаа гарлаа. Дахин оролдоно уу.';
+  }
+
   async function upsertLearnerProfile(user, profile) {
-    if (!user || !user.id || isStaffUser(user)) return;
+    if (!user) return;
+    const email = String((profile && profile.email) || user.email || '').trim().toLowerCase();
+    const fullName = String((profile && profile.name) || (user.user_metadata && user.user_metadata.full_name) || '').trim();
+    const phone = cleanDigits((profile && profile.phone) || (user.user_metadata && user.user_metadata.phone) || '');
     try {
       await sb.from('training_learners').upsert({
-        user_id: user.id,
-        email: (profile.email || user.email || '').trim().toLowerCase(),
-        full_name: (profile.name || '').trim(),
-        phone: cleanDigits(profile.phone || ''),
-        last_login_at: new Date().toISOString()
+        user_id: user.id, email: email || null, full_name: fullName || null, phone: phone || null, last_login_at: new Date().toISOString()
       }, { onConflict: 'user_id' });
     } catch (_) {}
-  }
-
-  function emailSessionFromUser(user, hint) {
-    const meta = (user && user.user_metadata) || {};
-    const pending = loadPendingProfile() || {};
-    const prev = state.phoneSession || {};
-    const name = String((hint && hint.name) || state.otpName || pending.name || meta.full_name || prev.name || '').trim().replace(/\s+/g, ' ');
-    const phone = cleanDigits((hint && hint.phone) || state.otpPhone || pending.phone || meta.phone || prev.phone || '');
-    const email = String((user && user.email) || (hint && hint.email) || state.otpEmail || pending.email || prev.email || '').trim().toLowerCase();
-    return {
-      mode: 'email',
-      user_id: user.id,
-      name: name || email.split('@')[0] || 'Суралцагч',
-      phone: phone,
-      phone_masked: phone ? maskPhone(phone) : email,
-      email: email,
-      expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
-    };
-  }
-
-  async function completeEmailLogin(user, hint) {
-    if (!user) return false;
-    state.authUser = user;
-    if (isStaffUser(user)) {
-      state.adminUser = user;
-      state.isAdmin = true;
-      updateHeader();
-      return true;
-    }
-    const sess = emailSessionFromUser(user, hint);
-    savePhoneSession(sess);
-    savePendingProfile(null);
-    try {
-      await sb.auth.updateUser({ data: { full_name: sess.name, phone: sess.phone } });
-    } catch (_) {}
-    await upsertLearnerProfile(user, sess);
-    try {
-      const issued = await sb.rpc('learner_login_by_email', { p_email: sess.email });
-      if (issued.data && issued.data.ok && issued.data.token) {
-        saveLearnerToken(issued.data.token);
-        sess.mode = 'learner-token';
-        sess.user_id = user.id;
-        savePhoneSession(sess);
-      }
-    } catch (_) {}
-    updateHeader();
-    return true;
   }
 
   function applyLearnerProfile(token, learner, activity, notes) {
@@ -456,12 +347,9 @@
     const email = String((learner && learner.email) || '').trim().toLowerCase();
     const phone = cleanDigits((learner && learner.phone) || '');
     savePhoneSession({
-      mode: 'learner-token',
-      user_id: learner.user_id,
+      mode: 'learner-token', user_id: learner.user_id,
       name: name || (email ? email.split('@')[0] : 'Суралцагч'),
-      phone: phone,
-      phone_masked: phone ? maskPhone(phone) : email,
-      email: email,
+      phone, phone_masked: phone ? maskPhone(phone) : email, email,
       expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
     });
     state.activityMap = {};
@@ -482,9 +370,33 @@
     return true;
   }
 
-  async function restoreLearnerToken() {
-    if (!state.learnerToken) return false;
-    return refreshLearnerBootstrap();
+  async function completeEmailLogin(user, hint) {
+    if (!user) return false;
+    state.authUser = user;
+    if (isStaffUser(user)) { state.adminUser = user; state.isAdmin = true; updateHeader(); return true; }
+    const pending = loadPendingProfile();
+    const email = String((hint && hint.email) || user.email || (pending && pending.email) || '').trim().toLowerCase();
+    const name = String((hint && hint.name) || (pending && pending.name) || (user.user_metadata && user.user_metadata.full_name) || '').trim();
+    const phone = cleanDigits((hint && hint.phone) || (pending && pending.phone) || (user.user_metadata && user.user_metadata.phone) || '');
+    await upsertLearnerProfile(user, { email, name, phone });
+    savePendingProfile(null);
+    const sess = {
+      mode: 'supabase-email', user_id: user.id,
+      name: name || (email ? email.split('@')[0] : 'Суралцагч'),
+      phone, phone_masked: phone ? maskPhone(phone) : email, email,
+      expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
+    };
+    savePhoneSession(sess);
+    try {
+      const issued = await sb.rpc('learner_login_by_email', { p_email: email });
+      if (issued.data && issued.data.ok && issued.data.token) {
+        saveLearnerToken(issued.data.token);
+        sess.mode = 'learner-token';
+        savePhoneSession(sess);
+      }
+    } catch (_) {}
+    updateHeader();
+    return true;
   }
 
   async function loginLearnerByEmail(email) {
@@ -493,257 +405,234 @@
     if (!data || !data.ok) return data || { ok: false, reason: 'not_found' };
     const boot = await sb.rpc('learner_session_bootstrap', { p_token: data.token });
     const payload = boot.data && boot.data.ok ? boot.data : { learner: data.learner, activity: [], notes: [] };
-    applyLearnerProfile(data.token, payload.learner || data.learner || {}, payload.activity || [], payload.notes || []);
-    return data;
+    applyLearnerProfile(data.token, payload.learner || data.learner, payload.activity || [], payload.notes || []);
+    return { ok: true };
   }
 
   async function syncAuthSession() {
-    const { data } = await sb.auth.getSession();
-    const user = data && data.session ? data.session.user : null;
-    state.authUser = user;
-    if (user && isStaffUser(user)) {
-      state.adminUser = user;
-      state.isAdmin = true;
-    } else if (user) {
-      state.adminUser = null;
-      state.isAdmin = false;
-      const sess = emailSessionFromUser(user);
-      savePhoneSession(sess);
-      upsertLearnerProfile(user, sess);
-    } else {
-      state.adminUser = null;
-      state.isAdmin = false;
-      if (state.learnerToken) {
-        await restoreLearnerToken();
-      } else if (state.phoneSession && (state.phoneSession.mode === 'email' || state.phoneSession.mode === 'learner-token')) {
-        savePhoneSession(null);
-      }
-    }
-    updateHeader();
+    try {
+      const { data } = await sb.auth.getSession();
+      const user = data && data.session ? data.session.user : null;
+      state.authUser = user;
+      if (user && isStaffUser(user)) { state.adminUser = user; state.isAdmin = true; }
+      else { state.adminUser = null; state.isAdmin = false; if (user) await completeEmailLogin(user); }
+    } catch (_) {}
+    if (!state.isAdmin && state.learnerToken) await refreshLearnerBootstrap();
   }
 
-  // ---------- Data loading ----------
   async function loadPortalData(force = false) {
     if (state.loadedData && !force) return;
-    const reqs = [
-      sb.from('training_systems').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
-      sb.from('training_questions').select('*').order('created_at', { ascending: false })
-    ];
-    if (!hasLearnerToken() && state.authUser && state.authUser.id && !state.isAdmin) {
-      reqs.push(sb.from('training_activity').select('*').eq('user_id', state.authUser.id));
-    }
-    const [sysRes, qRes, actRes] = await Promise.all(reqs);
-    if (sysRes.error) throw sysRes.error;
-    if (qRes.error) throw qRes.error;
-    state.systems = sysRes.data || [];
-    state.questions = qRes.data || [];
-    if (hasLearnerToken()) {
-      await refreshLearnerBootstrap();
-    } else {
-      state.activityMap = {};
-      if (actRes && !actRes.error && Array.isArray(actRes.data)) {
-        for (const row of actRes.data) state.activityMap[row.system_id] = row;
-      }
-    }
-    state.loadedData = true;
-    updateHeader();
-  }
-
-  // ---------- Header ----------
-  function updateHeader() {
-    const route = parseRoute();
-    const unanswered = state.questions.filter(q => !q.admin_reply).length;
-    if (!hasPortalAccess()) {
-      navEl.innerHTML =
-        '<span class="nav-label">Видео зааврын сан</span>' +
-        '<button type="button" class="alt" id="btnNavAdminLogin">Админ</button>';
-      $('#btnNavAdminLogin', navEl).onclick = openAdminLoginModal;
-      return;
-    }
-
-    const homeCls = route.name === 'catalog' || route.name === 'system' ? '' : 'alt';
-    const adminCls = route.name === 'admin' ? '' : 'alt';
-    let html = '<button type="button" class="' + homeCls + '" id="btnNavHome">Хичээлүүд</button>';
-    if (state.isAdmin) {
-      html += '<button type="button" class="' + adminCls + '" id="btnNavAdmin">Удирдлага' +
-        (unanswered ? ' <span class="nav-badge">' + unanswered + '</span>' : '') +
-        '</button>';
-    }
-    html += '<button type="button" class="alt" id="btnNavLogout">Гарах</button>';
-    navEl.innerHTML = html;
-
-    $('#btnNavHome', navEl).onclick = () => { location.hash = '#/'; };
-    if (state.isAdmin) {
-      $('#btnNavAdmin', navEl).onclick = () => { location.hash = '#/admin'; };
-    }
-    $('#btnNavLogout', navEl).onclick = async () => {
-      runCleanup();
-      const token = state.learnerToken;
-      saveLearnerToken('');
-      savePhoneSession(null);
-      savePendingProfile(null);
-      state.isAdmin = false;
-      state.adminUser = null;
-      state.authUser = null;
-      state.activityMap = {};
-      state.learnerNotes = [];
-      state.loadedData = false;
-      if (token) {
-        try { await sb.rpc('learner_logout', { p_token: token }); } catch (_) {}
-      }
-      try { await sb.auth.signOut(); } catch (_) {}
-      updateHeader();
-      location.hash = '#/';
-      renderRoute();
-      toast('Системээс гарлаа', 'ok');
-    };
-  }
-
-  // ---------- Router ----------
-  function runCleanup() {
-    try { state.cleanup(); } catch (_) {}
-    state.cleanup = () => {};
-  }
-
-  function parseRoute() {
-    const h = (location.hash || '#/').replace(/^#/, '');
-    if (h === '/admin' || h.startsWith('/admin/')) return { name: 'admin' };
-    const m = h.match(/^\/system\/([^/?#]+)/);
-    if (m) return { name: 'system', slug: decodeURIComponent(m[1]) };
-    return { name: 'catalog' };
-  }
-
-  async function renderRoute() {
-    runCleanup();
-    state.routeVersion++;
     setTopLoading(true);
     try {
-      await renderRouteInner();
+      const [sysRes, qRes] = await Promise.all([
+        sb.from('training_systems').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+        sb.from('training_questions').select('*').order('created_at', { ascending: false })
+      ]);
+      if (sysRes.error) throw sysRes.error;
+      if (qRes.error) throw qRes.error;
+      state.systems = sysRes.data || [];
+      state.questions = qRes.data || [];
+      if (state.learnerToken) {
+        await refreshLearnerBootstrap();
+      } else if (state.authUser && !state.isAdmin) {
+        const [actRes, noteRes] = await Promise.all([
+          sb.from('training_activity').select('*').eq('user_id', state.authUser.id),
+          sb.from('training_notes').select('*').eq('user_id', state.authUser.id).order('created_at', { ascending: false })
+        ]);
+        state.activityMap = {};
+        ((actRes && actRes.data) || []).forEach(r => { state.activityMap[r.system_id] = r; });
+        state.learnerNotes = (noteRes && noteRes.data) || [];
+      }
+      state.loadedData = true;
     } finally {
       setTopLoading(false);
     }
   }
 
-  async function renderRouteInner() {
+  async function doLogout() {
+    try { if (state.learnerToken) await sb.rpc('learner_logout', { p_token: state.learnerToken }); } catch (_) {}
+    try { await sb.auth.signOut(); } catch (_) {}
+    saveLearnerToken('');
+    savePhoneSession(null);
+    state.authUser = null; state.adminUser = null; state.isAdmin = false;
+    state.activityMap = {}; state.learnerNotes = []; state.loadedData = false;
+    state.otpStep = 'form'; state.otpError = '';
+    location.hash = '#/';
+    renderRoute();
+    toast('Амжилттай гарлаа', 'info');
+  }
+
+  function updateHeader(route) {
+    const authed = hasPortalAccess();
+    const isAdminRoute = route && route.view === 'admin';
+    const showChrome = authed || isAdminRoute;
+    document.body.classList.toggle('is-auth-page', !showChrome);
+    if (headerEl) headerEl.hidden = !showChrome;
+    if (footerEl) footerEl.hidden = !showChrome;
+    if (!showChrome) return;
+    const r = route || parseRoute();
+    if (topNavEl) {
+      let navHtml = '<a class="nav-link ' + (r.view === 'catalog' || r.view === 'lesson' ? 'active' : '') + '" href="#/">Хичээлүүд</a>';
+      if (state.isAdmin) navHtml += '<a class="nav-link ' + (r.view === 'admin' ? 'active' : '') + '" href="#/admin">Удирдлага</a>';
+      topNavEl.innerHTML = navHtml;
+    }
+    if (topRightEl) {
+      if (state.isAdmin || state.phoneSession) {
+        const displayName = state.isAdmin
+          ? (state.adminUser && state.adminUser.email ? state.adminUser.email.split('@')[0] : 'Админ')
+          : (state.phoneSession.name || 'Суралцагч');
+        const subText = state.isAdmin
+          ? (state.adminUser ? state.adminUser.email : 'Админ эрх')
+          : (state.phoneSession.email || state.phoneSession.phone_masked || '');
+        topRightEl.innerHTML =
+          '<div class="profile-wrap">' +
+            '<button type="button" class="profile-btn" id="btnProfileMenu" aria-haspopup="menu" aria-expanded="false">' +
+              '<span class="avatar-dot">' + esc(initialsOf(displayName)) + '</span>' +
+              '<span class="profile-name">' + esc(displayName) + '</span>' + ICO.chevronDown +
+            '</button>' +
+            '<div class="profile-menu" id="profileMenu" role="menu" hidden>' +
+              '<div class="profile-menu-head"><div class="profile-menu-name">' + esc(displayName) + '</div><div class="profile-menu-sub">' + esc(subText) + '</div></div>' +
+              (state.isAdmin ? '<a class="profile-menu-item" href="#/admin" role="menuitem">Удирдлагын самбар</a>' : '') +
+              '<button type="button" class="profile-menu-item danger" id="btnLogout" role="menuitem">' + ICO.logout + ' Гарах</button>' +
+            '</div>' +
+          '</div>';
+        const btn = $('#btnProfileMenu', topRightEl);
+        const menu = $('#profileMenu', topRightEl);
+        if (btn && menu) {
+          btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+          const onDocClick = e => { if (!menu.hidden && !topRightEl.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
+          document.addEventListener('click', onDocClick);
+          state.cleanups.push(() => document.removeEventListener('click', onDocClick));
+        }
+        const outBtn = $('#btnLogout', topRightEl);
+        if (outBtn) outBtn.onclick = doLogout;
+      } else {
+        topRightEl.innerHTML = '<button type="button" class="btn btn-secondary btn-sm" id="btnTopAdminLogin">Нэвтрэх</button>';
+        const b = $('#btnTopAdminLogin', topRightEl);
+        if (b) b.onclick = openAdminLoginModal;
+      }
+    }
+  }
+
+  function runCleanup() {
+    while (state.cleanups.length) { const fn = state.cleanups.pop(); try { fn(); } catch (_) {} }
+  }
+
+  function parseRoute() {
+    const raw = (location.hash || '#/').replace(/^#/, '');
+    const [pathPart, queryPart] = raw.split('?');
+    const path = (pathPart || '/').replace(/\/+$/, '') || '/';
+    const params = new URLSearchParams(queryPart || '');
+    if (path === '/admin') return { view: 'admin', params };
+    const m = path.match(/^\/(?:lesson|system)\/([^/]+)$/);
+    if (m) return { view: 'lesson', slug: decodeURIComponent(m[1]), params };
+    return { view: 'catalog', params };
+  }
+
+  function syncCatalogHash() {
+    const p = new URLSearchParams();
+    if (state.search.trim()) p.set('q', state.search.trim());
+    if (state.category && state.category !== 'Бүгд') p.set('cat', state.category);
+    if (state.sort && state.sort !== 'order') p.set('sort', state.sort);
+    const qs = p.toString();
+    const target = qs ? '#/?' + qs : '#/';
+    if (location.hash !== target) history.replaceState(null, '', target);
+  }
+
+  async function renderRoute() {
+    state.routeVersion++;
+    const myVer = state.routeVersion;
+    runCleanup();
     const route = parseRoute();
-    updateHeader();
-    window.scrollTo(0, 0);
-
-    if (route.name === 'admin') {
-      if (!state.isAdmin) {
-        if (!hasPortalAccess()) renderOtpGate();
-        else renderCatalog();
-        openAdminLoginModal();
-        return;
+    if (route.view === 'admin') {
+      updateHeader(route);
+      if (!state.isAdmin) { renderAdminGate(); return; }
+      if (!state.loadedData) {
+        renderSkeletonCatalog();
+        try { await loadPortalData(true); } catch (e) { renderError(e.message); return; }
+        if (myVer !== state.routeVersion) return;
       }
-      try {
-        await loadPortalData(false);
-        renderAdmin();
-      } catch (e) {
-        renderError(e.message || 'Өгөгдөл ачаалахад алдаа гарлаа');
-      }
+      renderAdmin();
       return;
     }
-
-    if (!hasPortalAccess()) {
-      renderOtpGate();
-      return;
+    if (!hasPortalAccess()) { updateHeader(route); renderAuthGate(); return; }
+    updateHeader(route);
+    if (!state.loadedData) {
+      renderSkeletonCatalog();
+      try { await loadPortalData(false); } catch (e) { renderError(e.message); return; }
+      if (myVer !== state.routeVersion) return;
+      updateHeader(route);
     }
-
-    try {
-      await loadPortalData(false);
-      if (route.name === 'system') renderSystemWatch(route.slug);
-      else renderCatalog();
-    } catch (e) {
-      renderError(e.message || 'Өгөгдөл ачаалахад алдаа гарлаа');
+    if (route.view === 'lesson') renderLessonWorkspace(route.slug);
+    else {
+      if (route.params.has('q')) state.search = route.params.get('q') || '';
+      if (route.params.has('cat')) state.category = route.params.get('cat') || 'Бүгд';
+      if (route.params.has('sort')) state.sort = route.params.get('sort') || 'order';
+      renderCatalog();
     }
+  }
+
+  function renderSkeletonCatalog() {
+    mainEl.innerHTML =
+      '<div class="skel-page"><div class="skel-bar" style="width:200px;height:26px;margin-bottom:20px"></div><div class="skel-grid">' +
+      [0,1,2].map(() => '<div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:38%;height:12px"></div><div class="skel-bar" style="width:86%;height:16px"></div><div class="skel-bar" style="width:66%;height:13px"></div></div></div>').join('') +
+      '</div></div>';
   }
 
   function renderError(msg) {
     mainEl.innerHTML =
-      '<div class="box empty-box">' +
-        '<div class="k">Алдаа</div>' +
-        '<h2>Мэдээлэл ачаалж чадсангүй</h2>' +
-        '<p>' + esc(msg) + '</p>' +
-        '<button type="button" id="btnRetry">Дахин оролдох</button>' +
-      '</div>';
-    $('#btnRetry', mainEl).onclick = () => { state.loadedData = false; renderRoute(); };
+      '<div class="page-wrap"><div class="empty-box"><h3>Өгөгдөл ачаалж чадсангүй</h3><p>' + esc(msg || 'Сүлжээний алдаа гарлаа.') + '</p><button type="button" class="btn btn-primary" id="btnRetryLoad">Дахин оролдох</button></div></div>';
+    const b = $('#btnRetryLoad', mainEl);
+    if (b) b.onclick = () => { state.loadedData = false; renderRoute(); };
   }
 
-  // ---------- Gate / Email OTP ----------
   function startResendTimer(sec) {
     clearInterval(state.otpTimerId);
     state.otpResendLeft = sec;
     state.otpTimerId = setInterval(() => {
       state.otpResendLeft--;
-      const btn = $('#btnOtpResend');
-      if (btn) {
-        if (state.otpResendLeft > 0) {
-          btn.disabled = true;
-          btn.textContent = 'Шинэ код авах (' + state.otpResendLeft + 'с)';
-        } else {
-          btn.disabled = false;
-          btn.textContent = 'Шинэ код авах';
-        }
+      const btn = $('#btnResendOtp', mainEl);
+      if (state.otpResendLeft <= 0) {
+        clearInterval(state.otpTimerId); state.otpResendLeft = 0;
+        if (btn) { btn.disabled = false; btn.textContent = 'Код дахин авах'; }
+      } else if (btn) {
+        btn.disabled = true; btn.textContent = 'Дахин авах (' + state.otpResendLeft + 'с)';
       }
-      if (state.otpResendLeft <= 0) clearInterval(state.otpTimerId);
     }, 1000);
   }
 
-  function portalRedirectUrl() {
-    return window.location.origin + window.location.pathname;
-  }
+  function portalRedirectUrl() { return location.origin + location.pathname; }
 
   async function requestEmailOtp(resend) {
-    state.otpBusy = true;
-    state.otpError = '';
-    renderOtpGate();
-
     const email = String(state.otpEmail || '').trim().toLowerCase();
-    const name = String(state.otpName || '').trim().replace(/\s+/g, ' ');
-    const phone = cleanDigits(state.otpPhone);
-
+    const name = String(state.otpName || '').trim();
+    const phone = cleanDigits(state.otpPhone || '');
+    state.otpNameError = ''; state.otpPhoneError = ''; state.otpEmailError = ''; state.otpError = '';
+    if (!validName(name)) state.otpNameError = 'Овог, нэрээ оруулна уу (дор хаяж 2 үсэг).';
+    if (phone.length !== 8) state.otpPhoneError = '8 оронтой утасны дугаар оруулна уу.';
+    if (!validEmail(email)) state.otpEmailError = 'Зөв имэйл хаяг оруулна уу.';
+    if (state.otpNameError || state.otpPhoneError || state.otpEmailError) { renderAuthGate(); return; }
+    state.otpBusy = true; renderAuthGate();
     try {
       const { error } = await sb.auth.signInWithOtp({
-        email: email,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: portalRedirectUrl(),
-          data: { full_name: name, phone: phone }
-        }
+        email, options: { shouldCreateUser: true, emailRedirectTo: portalRedirectUrl(), data: { full_name: name, phone } }
       });
       if (error) throw error;
       savePendingProfile({ email, name, phone, at: Date.now() });
-      state.otpEmail = email;
-      state.otpName = name;
-      state.otpPhone = phone;
       state.otpStep = 'code';
-      state.otpError = '';
       startResendTimer(SMS.resendSeconds || 60);
-      toast(resend ? 'Баталгаажуулах кодыг дахин илгээлээ' : '6 оронтой баталгаажуулах кодыг имэйл рүү илгээлээ', 'ok');
-    } catch (e) {
-      state.otpError = authErrorMessage(e);
-    } finally {
-      state.otpBusy = false;
-      renderOtpGate();
-      if (state.otpStep === 'code') {
-        const first = $('.otp-digit', mainEl);
-        if (first) first.focus();
-      }
+      toast(resend ? 'Баталгаажуулах кодыг дахин илгээлээ' : '6 оронтой кодыг имэйл рүү илгээлээ', 'ok');
+    } catch (e) { state.otpError = authErrorMessage(e); }
+    finally {
+      state.otpBusy = false; renderAuthGate();
+      if (state.otpStep === 'code') { const first = $('.otp-digit', mainEl); if (first) first.focus(); }
     }
   }
 
   async function verifyEmailOtpCode(code) {
     const clean = String(code || '').replace(/\D+/g, '').slice(0, 6);
-    if (clean.length !== 6) {
-      state.otpError = '6 оронтой кодоо бүрэн оруулна уу.';
-      renderOtpGate();
-      return;
-    }
-    state.otpBusy = true;
-    state.otpError = '';
-    renderOtpGate();
-
+    if (clean.length !== 6) { state.otpError = '6 оронтой кодоо бүрэн оруулна уу.'; renderAuthGate(); return; }
+    state.otpBusy = true; state.otpError = ''; renderAuthGate();
     const email = String(state.otpEmail || '').trim().toLowerCase();
     try {
       let result = await sb.auth.verifyOtp({ email, token: clean, type: 'email' });
@@ -754,1942 +643,990 @@
       if (result.error) throw result.error;
       const user = result.data && result.data.user;
       if (!user) throw new Error('Хэрэглэгчийн мэдээлэл баталгаажсангүй.');
-
       clearInterval(state.otpTimerId);
       await completeEmailLogin(user, { name: state.otpName, phone: state.otpPhone, email });
-      state.otpStep = 'form';
-      state.otpBusy = false;
-      toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
-      await loadPortalData(true);
+      state.otpStep = 'form'; state.otpBusy = false; state.loadedData = false;
+      toast('Амжилттай бүртгэгдэж нэвтэрлээ', 'ok');
       renderRoute();
     } catch (e) {
-      state.otpBusy = false;
-      state.otpError = authErrorMessage(e);
-      renderOtpGate();
-      const first = $('.otp-digit', mainEl);
-      if (first) first.focus();
+      state.otpBusy = false; state.otpError = authErrorMessage(e); renderAuthGate();
     }
   }
 
-  function gateIllustrationSvg() {
-    return '<svg viewBox="0 0 540 270" aria-hidden="true">' +
-      '<defs>' +
-        '<linearGradient id="gBlue" x2="1" y2="1"><stop stop-color="#234e93"/><stop offset="1" stop-color="#071c40"/></linearGradient>' +
-        '<linearGradient id="gWhite" x2=".8" y2=".8"><stop stop-color="white"/><stop offset="1" stop-color="#c8d9f2"/></linearGradient>' +
-        '<g id="gPillar"><path fill="url(#gWhite)" d="M0 0h24v84H0z"/><path fill="#90abd0" d="M18 0h6v84h-6z"/><path fill="white" d="M-4 0h32v7H-4zm0 78h32v6H-4z"/></g>' +
-      '</defs>' +
-      '<ellipse cx="253" cy="239" rx="229" ry="16" fill="#dce7f5"/>' +
-      '<g transform="translate(27 20) rotate(-5 180 100)">' +
-        '<rect width="340" height="204" rx="19" fill="url(#gBlue)"/>' +
-        '<path d="M24 181H314" stroke="#7089ac" stroke-width="4"/>' +
-        '<path d="M24 181H138" stroke="#f2bd44" stroke-width="4"/>' +
-        '<circle cx="138" cy="181" r="6" fill="#f9cf60"/>' +
-        '<circle cx="125" cy="90" r="47" stroke="#a5bfed" stroke-width="2" fill="#ffffff12"/>' +
-        '<path d="M113 68L149 90 113 112Z" fill="white"/>' +
-      '</g>' +
-      '<g transform="translate(253 62)">' +
-        '<path d="M7 55L122 0 237 55v14H7Z" fill="url(#gWhite)"/>' +
-        '<path d="M32 49L122 8 212 49Z" fill="#b6ccea"/>' +
-        '<circle cx="122" cy="33" r="10" fill="#d6a628"/>' +
-        '<path fill="#6987b6" d="M21 69h202v83H21z"/>' +
-        '<use href="#gPillar" x="22" y="69"/><use href="#gPillar" x="66" y="69"/><use href="#gPillar" x="110" y="69"/><use href="#gPillar" x="154" y="69"/><use href="#gPillar" x="198" y="69"/>' +
-        '<path fill="url(#gWhite)" d="M8 153H236v12H8zM0 166h244v12H0Z"/>' +
-      '</g>' +
-    '</svg>';
-  }
-
-  function renderOtpGate() {
-    document.body.classList.add('is-gate');
-    const isReg = state.gateTab === 'register';
-    const isCode = isReg && state.otpStep === 'code';
-
-    let authHtml =
-      '<div class="tabs">' +
-        '<button type="button" id="tabLogin" class="' + (!isReg ? 'on' : '') + '">Нэвтрэх</button>' +
-        '<button type="button" id="tabReg" class="' + (isReg ? 'on' : '') + '">Бүртгүүлэх</button>' +
-      '</div>';
-
-    if (!isReg) {
-      authHtml +=
-        '<h2>Сургалтдаа нэвтрэх</h2>' +
-        '<p>Бүртгэлтэй имэйлээ оруулаад шууд нэвтэрнэ үү (код шаардлагагүй)</p>' +
-        '<form id="loginEmailForm" novalidate>' +
-          '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
-            '<span class="input-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg><input id="inpLoginEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '"></span>' +
-            (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
-          '</label>' +
-          '<button type="submit" class="btn-full" id="btnEmailLogin" ' + (state.otpBusy ? 'disabled' : '') + '>' +
-            busyLabel(state.otpBusy, 'Нэвтрэх', 'Шалгаж байна...') +
-          '</button>' +
-        '</form>' +
-        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
-        (state.loginNotFound
-          ? '<button type="button" class="alt btn-full" id="btnGoRegister" style="margin-top:12px">Бүртгүүлэх рүү очих</button>'
-          : '');
-    } else if (!isCode) {
-      authHtml +=
-        '<h2>Бүртгэл үүсгэх</h2>' +
-        '<p>Анх удаа бүртгүүлэхэд имэйл рүү 1 удаа 6 оронтой код илгээнэ</p>' +
-        '<form id="otpRequestForm" novalidate>' +
-          '<label class="field-label">Овог, нэр <span class="req">*</span>' +
-            '<input id="inpOtpName" type="text" name="name" autocomplete="name" placeholder="Жишээ: Бат-Эрдэнэ Болд" required value="' + esc(state.otpName) + '">' +
-            (state.otpNameError ? '<span class="field-err">' + esc(state.otpNameError) + '</span>' : '') +
-          '</label>' +
-          '<label class="field-label">Утасны дугаар <span class="req">*</span>' +
-            '<input id="inpOtpPhone" type="tel" name="phone" inputmode="numeric" maxlength="8" autocomplete="tel" placeholder="99112233" required value="' + esc(state.otpPhone) + '">' +
-            (state.otpPhoneError ? '<span class="field-err">' + esc(state.otpPhoneError) + '</span>' : '') +
-          '</label>' +
-          '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
-            '<span class="input-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg><input id="inpOtpEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '"></span>' +
-            (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
-          '</label>' +
-          '<label class="check-label"><input id="inpOtpConsent" type="checkbox"' + (state.otpConsent ? ' checked' : '') + ' required> <span>Бүртгэлийн мэдээлэл, үзсэн хичээл болон хугацааг сургалтын тайланд ашиглахыг зөвшөөрч байна.</span></label>' +
-          '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
-            busyLabel(state.otpBusy, 'Баталгаажуулах код авах', 'Код илгээж байна...') +
-          '</button>' +
-        '</form>' +
-        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
-        '<p class="hint">Баталгаажсаны дараа дараагийн удаа зөвхөн бүртгэлтэй имэйлээрээ, кодгүйгээр нэвтэрнэ.</p>';
-    } else {
-      authHtml +=
-        '<h2>Кодоо оруулна уу</h2>' +
-        '<p><strong>' + esc(state.otpEmail) + '</strong> хаягт ирсэн 6 оронтой баталгаажуулах кодоо оруулна уу.</p>' +
-        '<form id="otpVerifyForm" novalidate>' +
-          '<div class="otp-boxes" aria-label="6 оронтой баталгаажуулах код">' +
-            [0, 1, 2, 3, 4, 5].map(i =>
-              '<input type="text" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="' + (i === 0 ? 'one-time-code' : 'off') + '" aria-label="Код ' + (i + 1) + '">'
-            ).join('') +
+  function renderAuthGate() {
+    const isCode = state.otpStep === 'code';
+    const isLogin = state.gateTab === 'login' && !isCode;
+    const showcaseHtml =
+      '<aside class="auth-showcase" aria-label="Платформын танилцуулга">' +
+        '<div class="auth-showcase-bg" aria-hidden="true"></div>' +
+        '<div class="auth-showcase-grid" aria-hidden="true"></div>' +
+        '<div class="auth-showcase-top"><div class="auth-org-badge"><img src="assets/emblem.svg" width="32" height="32" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний<br>зохицуулалтын газар</span></div></div>' +
+        '<div class="auth-showcase-mid">' +
+          '<div class="auth-kicker"><span class="auth-kicker-dot"></span>Цахимаар нэн тэргүүнд · Сургалтын сан</div>' +
+          '<h1 class="auth-headline">Цахим ур чадварын видео сургалтын платформ</h1>' +
+          '<p class="auth-sub">Төрийн цахим системүүдийг ашиглах алхамчилсан видео заавар, PDF гарын авлага болон мэргэжилтний шууд зөвлөгөө нэг дор.</p>' +
+          '<div class="auth-features">' +
+            '<div class="auth-feat-row"><div class="auth-feat-ico">' + ICO.shield + '</div><div><div class="auth-feat-title">1 удаагийн баталгаажуулалт</div><div class="auth-feat-desc">Эхний удаа имэйл кодоор баталгаажуулаад дараа нь зөвхөн имэйлээрээ шууд нэвтэрнэ.</div></div></div>' +
+            '<div class="auth-feat-row"><div class="auth-feat-ico">' + ICO.resume + '</div><div><div class="auth-feat-title">Зогссон секундээсээ үргэлжлүүлэх</div><div class="auth-feat-desc">Хичээл бүрийн үзсэн явц автоматаар хадгалагдаж, дараа ороход яг тэр мөчөөс эхэлнэ.</div></div></div>' +
+            '<div class="auth-feat-row"><div class="auth-feat-ico">' + ICO.book + '</div><div><div class="auth-feat-title">PDF гарын авлага ба цагтай тэмдэглэл</div><div class="auth-feat-desc">Видеоны тодорхой секунд дээр тэмдэглэл хөтөлж, татаж авах PDF заавар ашиглана.</div></div></div>' +
           '</div>' +
-          '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
-            busyLabel(state.otpBusy, 'Баталгаажуулах', 'Баталгаажуулж байна...') +
-          '</button>' +
-        '</form>' +
-        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
-        '<div class="otp-actions">' +
-          '<button type="button" class="alt" id="btnOtpResend" ' + (state.otpResendLeft > 0 || state.otpBusy ? 'disabled' : '') + '>' +
-            (state.otpResendLeft > 0 ? 'Шинэ код авах (' + state.otpResendLeft + 'с)' : 'Шинэ код авах') +
-          '</button>' +
-          '<button type="button" class="alt" id="btnOtpBack">Буцах</button>' +
-        '</div>';
-    }
+        '</div>' +
+        '<div class="auth-showcase-foot"><span>© ' + new Date().getFullYear() + ' ТЦҮЗГ</span><span class="tnum">surgalt.khurdan.mn</span></div>' +
+      '</aside>';
 
-    const ico = (d) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
-    const features = [
-      [ico('<path d="M12 3 4.5 6v5.2c0 4.6 3.1 8.4 7.5 9.8 4.4-1.4 7.5-5.2 7.5-9.8V6L12 3z"/><path d="m9 12 2.1 2.1L15.2 10"/>'), 'Албан ёсны нэгдсэн сан', 'ТЦҮЗГ-аас баталгаажуулсан алхамчилсан заавар', 'Албан ёсны сан'],
-      [ico('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>'), 'Нэг удаагийн имэйл баталгаажуулалт', 'Анх бүртгүүлсний дараа имэйлээрээ шууд нэвтэрнэ', '1 удаагийн код'],
-      [ico('<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M9 12.5h6M9 16h4"/>'), 'Явц ба тэмдэглэлийн бүртгэл', 'Үзсэн хугацаа, хувийн тэмдэглэл автоматаар хадгалагдана', 'Явц хадгалагдана']
-    ];
+    let formHtml = '';
+    if (isCode) {
+      formHtml =
+        '<div class="auth-box-head"><h2 class="auth-box-title">Имэйл баталгаажуулах</h2><p class="auth-box-desc"><strong>' + esc(state.otpEmail) + '</strong> хаяг руу илгээсэн 6 оронтой кодыг оруулна уу.</p></div>' +
+        (state.otpError ? '<div class="alert-err" role="alert">' + esc(state.otpError) + '</div>' : '') +
+        '<form id="otpVerifyForm" novalidate><div class="otp-grid" id="otpGrid">' +
+          [0,1,2,3,4,5].map(i => '<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-digit" data-idx="' + i + '" aria-label="Код ' + (i+1) + '">').join('') +
+        '</div><button type="submit" class="btn btn-primary btn-lg btn-block" id="btnVerifyOtp"' + (state.otpBusy ? ' disabled' : '') + '>' +
+          (state.otpBusy ? '<span class="spinner"></span>Шалгаж байна…' : 'Баталгаажуулж нэвтрэх') +
+        '</button><div class="otp-meta-row"><button type="button" class="link-btn" id="btnBackOtp">← Мэдээлэл засах</button>' +
+          '<button type="button" class="link-btn" id="btnResendOtp"' + (state.otpResendLeft > 0 ? ' disabled' : '') + '>' +
+            (state.otpResendLeft > 0 ? ('Дахин авах (' + state.otpResendLeft + 'с)') : 'Код дахин авах') +
+          '</button></div></form>';
+    } else if (isLogin) {
+      formHtml =
+        '<div class="auth-box-head"><h2 class="auth-box-title">Платформд нэвтрэх</h2><p class="auth-box-desc">Бүртгэлтэй имэйл хаягаа оруулаад сургалтаа үргэлжлүүлнэ үү.</p></div>' +
+        '<div class="seg-control" role="tablist"><button type="button" class="seg-btn active" data-tab="login" role="tab" aria-selected="true">Нэвтрэх</button><button type="button" class="seg-btn" data-tab="register" role="tab" aria-selected="false">Бүртгүүлэх</button></div>' +
+        (state.otpError ? '<div class="alert-err" role="alert">' + esc(state.otpError) + '</div>' : '') +
+        (state.loginNotFound ? '<div class="alert-info">Энэ имэйлээр бүртгэл олдсонгүй. <button type="button" class="link-btn" id="btnSwitchReg">Шинээр бүртгүүлэх →</button></div>' : '') +
+        '<form id="loginEmailForm" novalidate><div class="field"><label class="field-label" for="authEmail">Имэйл хаяг</label>' +
+          '<input id="authEmail" type="email" autocomplete="email" class="input' + (state.otpEmailError ? ' is-err' : '') + '" value="' + esc(state.otpEmail) + '" placeholder="name@example.com" required>' +
+          (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
+        '</div><button type="submit" class="btn btn-primary btn-lg btn-block" id="btnLoginSubmit"' + (state.otpBusy ? ' disabled' : '') + '>' +
+          (state.otpBusy ? '<span class="spinner"></span>Нэвтэрч байна…' : 'Нэвтрэх') +
+        '</button></form>';
+    } else {
+      formHtml =
+        '<div class="auth-box-head"><h2 class="auth-box-title">Шинэ бүртгэл үүсгэх</h2><p class="auth-box-desc">Эхний удаа имэйлээр баталгаажуулаад бүх хичээлд нэвтэрнэ.</p></div>' +
+        '<div class="seg-control" role="tablist"><button type="button" class="seg-btn" data-tab="login" role="tab" aria-selected="false">Нэвтрэх</button><button type="button" class="seg-btn active" data-tab="register" role="tab" aria-selected="true">Бүртгүүлэх</button></div>' +
+        (state.otpError ? '<div class="alert-err" role="alert">' + esc(state.otpError) + '</div>' : '') +
+        '<form id="regOtpForm" novalidate>' +
+          '<div class="field"><label class="field-label" for="regName">Овог, нэр <span class="field-req">*</span></label><input id="regName" type="text" autocomplete="name" class="input' + (state.otpNameError ? ' is-err' : '') + '" value="' + esc(state.otpName) + '" placeholder="Жнь: Б. Болд" required>' + (state.otpNameError ? '<span class="field-err">' + esc(state.otpNameError) + '</span>' : '') + '</div>' +
+          '<div class="field"><label class="field-label" for="regPhone">Утасны дугаар <span class="field-req">*</span></label><input id="regPhone" type="tel" inputmode="numeric" maxlength="8" class="input' + (state.otpPhoneError ? ' is-err' : '') + '" value="' + esc(state.otpPhone) + '" placeholder="88001122" required>' + (state.otpPhoneError ? '<span class="field-err">' + esc(state.otpPhoneError) + '</span>' : '') + '</div>' +
+          '<div class="field"><label class="field-label" for="regEmail">Имэйл хаяг <span class="field-req">*</span></label><input id="regEmail" type="email" autocomplete="email" class="input' + (state.otpEmailError ? ' is-err' : '') + '" value="' + esc(state.otpEmail) + '" placeholder="name@example.com" required>' + (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') + '</div>' +
+          '<button type="submit" class="btn btn-primary btn-lg btn-block" id="btnSendOtp"' + (state.otpBusy ? ' disabled' : '') + '>' +
+            (state.otpBusy ? '<span class="spinner"></span>Код илгээж байна…' : 'Баталгаажуулах код авах') +
+          '</button></form>';
+    }
 
     mainEl.innerHTML =
-      '<div class="gate">' +
-        '<div class="gate-frame">' +
-          '<section class="gov-panel" aria-labelledby="gateTitle">' +
-            '<div class="gov-pattern" aria-hidden="true"></div>' +
-            '<img class="gov-hero-bg" src="hero-gov-network.webp" width="1200" height="900" alt="" aria-hidden="true" decoding="async">' +
-            '<div class="gov-hero-scrim" aria-hidden="true"></div>' +
-            '<div class="gov-corner gov-corner-tr" aria-hidden="true"></div>' +
-            '<div class="gov-corner gov-corner-bl" aria-hidden="true"></div>' +
-            '<div class="gov-content">' +
-              '<p class="gov-eyebrow gov-eyebrow-desk"><span class="gov-bar" aria-hidden="true"></span><span>Монгол Улсын Засгийн газар · ТЦҮЗГ</span></p>' +
-              '<p class="gov-eyebrow gov-eyebrow-mob"><span class="gov-bar" aria-hidden="true"></span><span>ТЦҮЗГ · Цахим сургалт</span></p>' +
-              '<h1 id="gateTitle">Төрийн цахим үйлчилгээний видео заавар</h1>' +
-              '<p class="gov-desc">Төрийн цахим үйлчилгээг ашиглах алхамчилсан видео заавар, сургалтын нэгдсэн систем.</p>' +
-              '<div class="gov-divider" aria-hidden="true"></div>' +
-              '<ul class="gov-features">' +
-                features.map(f => '<li><span class="gov-feat-ico" aria-hidden="true">' + f[0] + '</span><span class="gov-feat-txt"><strong>' + f[1] + '</strong><span>' + f[2] + '</span></span></li>').join('') +
-              '</ul>' +
-            '</div>' +
-            '<div class="gov-strip"><span>surgalt.khurdan.mn</span><span class="gov-dot" aria-hidden="true"></span><span>Албан ёсны сургалтын портал</span></div>' +
-          '</section>' +
-          '<section class="box auth-card" id="authBox">' + authHtml +
-            '<p class="auth-foot"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span>Имэйлээ зөвхөн сургалтын бүртгэл, явцын тайланд ашиглана.</span></p>' +
-          '</section>' +
-        '</div>' +
-        '<ul class="trust-strip" aria-label="Порталын давуу тал">' +
-          features.map(f => '<li><span class="trust-icon" aria-hidden="true">' + f[0] + '</span><span>' + f[3] + '</span></li>').join('') +
-        '</ul>' +
+      '<div class="auth-split">' + showcaseHtml +
+        '<section class="auth-panel">' +
+          '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар · Сургалтын сан</span></div>' +
+          '<div class="auth-box">' + formHtml +
+            '<div class="auth-footer-row"><span>ТЦҮЗГ · Цахим сургалт</span><button type="button" class="auth-staff-link" id="btnStaffGate">Ажилтны нэвтрэх →</button></div>' +
+          '</div>' +
+        '</section>' +
       '</div>';
 
-    $('#tabLogin', mainEl).onclick = () => {
-      state.gateTab = 'login';
-      state.otpStep = 'form';
-      state.otpError = '';
-      state.loginNotFound = false;
-      renderOtpGate();
-    };
-    $('#tabReg', mainEl).onclick = () => {
-      state.gateTab = 'register';
-      state.otpStep = 'form';
-      state.otpError = '';
-      state.loginNotFound = false;
-      renderOtpGate();
-    };
-
-    if (!isReg) {
-      const form = $('#loginEmailForm', mainEl);
-      form.onsubmit = async e => {
-        e.preventDefault();
-        state.otpEmail = $('#inpLoginEmail', mainEl).value.trim().toLowerCase();
-        state.otpEmailError = validEmail(state.otpEmail) ? '' : 'Зөв имэйл хаяг оруулна уу.';
-        state.otpError = '';
-        state.loginNotFound = false;
-        if (state.otpEmailError) {
-          renderOtpGate();
-          return;
-        }
-        state.otpBusy = true;
-        renderOtpGate();
-        setTopLoading(true);
-        try {
-          const res = await loginLearnerByEmail(state.otpEmail);
-          if (!res || !res.ok) {
-            state.loginNotFound = true;
-            state.otpError = 'Энэ имэйл бүртгэлгүй байна — эхлээд «Бүртгүүлэх» хэсгээр 1 удаа кодоор баталгаажуулаарай.';
-            return;
-          }
-          state.loadedData = false;
-          toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
-          await loadPortalData(true);
-          renderRoute();
-        } catch (err) {
-          state.otpError = authErrorMessage(err);
-        } finally {
-          state.otpBusy = false;
-          setTopLoading(false);
-          if (!hasPortalAccess()) renderOtpGate();
-        }
+    mainEl.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.onclick = () => {
+        state.gateTab = btn.dataset.tab;
+        state.otpError = ''; state.otpEmailError = ''; state.otpNameError = ''; state.otpPhoneError = ''; state.loginNotFound = false;
+        renderAuthGate();
       };
-      const goReg = $('#btnGoRegister', mainEl);
-      if (goReg) {
-        goReg.onclick = () => {
-          state.gateTab = 'register';
-          state.otpStep = 'form';
-          state.otpError = '';
-          state.loginNotFound = false;
-          renderOtpGate();
-          const emailInput = $('#inpOtpEmail', mainEl);
-          if (emailInput) emailInput.focus();
-        };
-      }
-      return;
+    });
+    const swReg = $('#btnSwitchReg', mainEl);
+    if (swReg) swReg.onclick = () => { state.gateTab = 'register'; state.loginNotFound = false; state.otpError = ''; renderAuthGate(); };
+    const staffBtn = $('#btnStaffGate', mainEl);
+    if (staffBtn) staffBtn.onclick = openAdminLoginModal;
+
+    const loginForm = $('#loginEmailForm', mainEl);
+    if (loginForm) {
+      loginForm.onsubmit = async e => {
+        e.preventDefault();
+        const email = ($('#authEmail', mainEl).value || '').trim().toLowerCase();
+        state.otpEmail = email; state.otpEmailError = ''; state.otpError = ''; state.loginNotFound = false;
+        if (!validEmail(email)) { state.otpEmailError = 'Зөв имэйл хаяг оруулна уу.'; renderAuthGate(); return; }
+        state.otpBusy = true; renderAuthGate();
+        try {
+          const res = await loginLearnerByEmail(email);
+          state.otpBusy = false;
+          if (!res || !res.ok) { state.loginNotFound = true; renderAuthGate(); return; }
+          state.loadedData = false;
+          toast('Тавтай морил!', 'ok');
+          renderRoute();
+        } catch (err) { state.otpBusy = false; state.otpError = authErrorMessage(err); renderAuthGate(); }
+      };
     }
 
-    if (!isCode) {
-      const form = $('#otpRequestForm', mainEl);
-      const phoneInput = $('#inpOtpPhone', mainEl);
-      phoneInput.addEventListener('input', () => {
-        phoneInput.value = cleanDigits(phoneInput.value);
-      });
-      form.onsubmit = async e => {
+    const regForm = $('#regOtpForm', mainEl);
+    if (regForm) {
+      regForm.onsubmit = e => {
         e.preventDefault();
-        state.otpName = $('#inpOtpName', mainEl).value.trim();
-        state.otpPhone = cleanDigits($('#inpOtpPhone', mainEl).value);
-        state.otpEmail = $('#inpOtpEmail', mainEl).value.trim().toLowerCase();
-        const consentEl = $('#inpOtpConsent', mainEl);
-        state.otpConsent = consentEl ? consentEl.checked : true;
-
-        state.otpNameError = validName(state.otpName) ? '' : 'Овог, нэрээ бүрэн оруулна уу (2–80 тэмдэгт).';
-        state.otpPhoneError = state.otpPhone.length === 8 ? '' : '8 оронтой утасны дугаар оруулна уу.';
-        state.otpEmailError = validEmail(state.otpEmail) ? '' : 'Зөв имэйл хаяг оруулна уу.';
-        state.otpError = !state.otpConsent ? 'Үйлчилгээний нөхцөлийг зөвшөөрнө үү.' : '';
-
-        if (state.otpNameError || state.otpPhoneError || state.otpEmailError || state.otpError) {
-          renderOtpGate();
-          return;
-        }
-
-        state.otpBusy = true;
-        renderOtpGate();
-        setTopLoading(true);
-        try {
-          const existing = await sb.rpc('learner_login_by_email', { p_email: state.otpEmail });
-          if (existing.error) throw existing.error;
-          if (existing.data && existing.data.ok) {
-            const boot = await sb.rpc('learner_session_bootstrap', { p_token: existing.data.token });
-            const payload = boot.data && boot.data.ok ? boot.data : { learner: existing.data.learner, activity: [], notes: [] };
-            applyLearnerProfile(existing.data.token, payload.learner || existing.data.learner || {}, payload.activity || [], payload.notes || []);
-            state.otpBusy = false;
-            state.loadedData = false;
-            toast('Энэ имэйл аль хэдийн бүртгэлтэй тул шууд нэвтрүүллээ.', 'ok');
-            await loadPortalData(true);
-            renderRoute();
-            return;
-          }
-        } catch (err) {
-          state.otpBusy = false;
-          state.otpError = authErrorMessage(err);
-          setTopLoading(false);
-          renderOtpGate();
-          return;
-        }
-        setTopLoading(false);
-        state.otpBusy = false;
-        await requestEmailOtp(false);
+        state.otpName = ($('#regName', mainEl).value || '').trim();
+        state.otpPhone = cleanDigits($('#regPhone', mainEl).value || '');
+        state.otpEmail = ($('#regEmail', mainEl).value || '').trim().toLowerCase();
+        requestEmailOtp(false);
       };
-    } else {
-      const digits = Array.from(mainEl.querySelectorAll('.otp-digit'));
-      const readCode = () => digits.map(d => d.value).join('');
+    }
 
+    const otpForm = $('#otpVerifyForm', mainEl);
+    if (otpForm) {
+      const digits = Array.from(mainEl.querySelectorAll('.otp-digit'));
       digits.forEach((inp, idx) => {
-        inp.addEventListener('input', () => {
+        inp.oninput = () => {
           const v = inp.value.replace(/\D+/g, '');
           if (v.length > 1) {
-            v.slice(0, 6).split('').forEach((ch, j) => {
-              if (digits[j]) digits[j].value = ch;
-            });
-            const next = digits[Math.min(v.length, 5)];
-            if (next) next.focus();
+            v.slice(0, 6).split('').forEach((ch, k) => { if (digits[k]) digits[k].value = ch; });
+            if (digits[Math.min(5, v.length)]) digits[Math.min(5, v.length)].focus();
           } else {
             inp.value = v;
             if (v && digits[idx + 1]) digits[idx + 1].focus();
           }
-          if (readCode().length === 6 && !state.otpBusy) {
-            verifyEmailOtpCode(readCode());
-          }
-        });
-        inp.addEventListener('keydown', e => {
-          if (e.key === 'Backspace' && !inp.value && digits[idx - 1]) {
-            digits[idx - 1].focus();
-          }
-        });
-        inp.addEventListener('paste', e => {
-          const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D+/g, '');
-          if (pasted) {
-            e.preventDefault();
-            pasted.slice(0, 6).split('').forEach((ch, j) => {
-              if (digits[j]) digits[j].value = ch;
-            });
-            if (readCode().length === 6 && !state.otpBusy) {
-              verifyEmailOtpCode(readCode());
-            }
-          }
-        });
+          const full = digits.map(d => d.value).join('');
+          if (full.length === 6) verifyEmailOtpCode(full);
+        };
+        inp.onkeydown = e => { if (e.key === 'Backspace' && !inp.value && digits[idx - 1]) digits[idx - 1].focus(); };
+        inp.onpaste = e => {
+          const txt = (e.clipboardData || window.clipboardData).getData('text').replace(/\D+/g, '').slice(0, 6);
+          if (txt) { e.preventDefault(); txt.split('').forEach((ch, k) => { if (digits[k]) digits[k].value = ch; }); if (txt.length === 6) verifyEmailOtpCode(txt); }
+        };
       });
-
-      $('#otpVerifyForm', mainEl).onsubmit = e => {
-        e.preventDefault();
-        verifyEmailOtpCode(readCode());
-      };
-      $('#btnOtpResend', mainEl).onclick = () => {
-        if (state.otpResendLeft <= 0 && !state.otpBusy) requestEmailOtp(true);
-      };
-      $('#btnOtpBack', mainEl).onclick = () => {
-        clearInterval(state.otpTimerId);
-        state.otpStep = 'form';
-        state.otpError = '';
-        renderOtpGate();
-      };
+      otpForm.onsubmit = e => { e.preventDefault(); verifyEmailOtpCode(digits.map(d => d.value).join('')); };
+      const backBtn = $('#btnBackOtp', mainEl);
+      if (backBtn) backBtn.onclick = () => { clearInterval(state.otpTimerId); state.otpStep = 'form'; state.otpError = ''; renderAuthGate(); };
+      const resendBtn = $('#btnResendOtp', mainEl);
+      if (resendBtn) resendBtn.onclick = () => requestEmailOtp(true);
     }
   }
 
-  // ---------- Catalog ----------
+  function renderThumbHtml(sys, opts = {}) {
+    const vis = categoryVisual(sys.category);
+    const hasPoster = Boolean(sys.poster_url && String(sys.poster_url).trim());
+    const media = hasPoster
+      ? '<img src="' + esc(sys.poster_url) + '" alt="' + esc(sys.title) + '" loading="lazy">'
+      : '<div class="thumb-art" style="--art-glow:' + vis.glow + '">' + (opts.mini ? '' : '<span class="thumb-art-mono">' + esc(vis.code) + '</span>') + '</div>';
+    if (opts.mini) return media;
+    const pct = opts.pct || 0;
+    const done = Boolean(opts.done);
+    return media +
+      '<div class="thumb-play" aria-hidden="true">' + ICO.play + '</div>' +
+      (sys.category ? '<span class="thumb-cat">' + esc(sys.category) + '</span>' : '') +
+      (sys.duration ? '<span class="thumb-dur tnum">' + esc(sys.duration) + '</span>' : '') +
+      (pct > 0 ? '<div class="thumb-prog"><div class="thumb-prog-fill' + (done ? ' done' : '') + '" style="width:' + Math.min(100, pct) + '%"></div></div>' : '');
+  }
+
   function renderCatalog() {
-    document.body.classList.remove('is-gate');
     const activeSystems = state.systems.filter(s => s.is_active !== false);
-    const learnerName = state.isAdmin
-      ? 'ТЦҮЗГ АДМИН'
-      : ((state.phoneSession && state.phoneSession.name) || 'Суралцагч');
-
-    if (activeSystems.length === 0) {
-      mainEl.innerHTML =
-        '<div class="k">' + esc(learnerName) + '</div>' +
-        '<h1>Видео хичээлүүд</h1>' +
-        '<div class="box empty-box">' +
-          '<div class="k">Хичээлийн сан</div>' +
-          '<h2>Одоогоор видео хичээл нэмэгдээгүй байна</h2>' +
-          '<p>Сургалтын админ шинэ видео зааврууд оруулмагц энд систем тус бүрээр жагсаалтаар харагдана.</p>' +
-          (state.isAdmin
-            ? '<button type="button" id="btnEmptyAdd">Админ хэсгээс хичээл нэмэх</button>'
-            : '') +
-        '</div>';
-      const btnAdd = $('#btnEmptyAdd', mainEl);
-      if (btnAdd) btnAdd.onclick = () => { location.hash = '#/admin'; };
-      return;
-    }
-
-    // Overall progress calculations
-    const totalLessons = activeSystems.length;
-    let completedCount = 0;
-    let inProgressCount = 0;
-    let totalSpentMs = 0;
-    const startedList = [];
-
+    const totalCount = activeSystems.length;
+    let doneCount = 0, totalSpentMs = 0, resumeCandidate = null;
     for (const s of activeSystems) {
-      const act = state.activityMap[s.id] || null;
+      const act = state.activityMap[s.id];
       const done = isLessonCompleted(act);
       const pct = getLessonPct(s.id, act);
-      const resume = getLessonResumeInfo(s.id, act);
-      const spent = act ? (Number(act.spent_ms) || 0) : 0;
-      totalSpentMs += spent;
-      if (done) {
-        completedCount++;
-      } else if (pct > 0 || resume.pos > 0 || spent > 0) {
-        inProgressCount++;
-      }
-      if (done || pct > 0 || resume.pos > 5 || spent > 0) {
-        startedList.push({ sys: s, act, done, pct, resume });
-      }
-    }
-    const overallPct = Math.round((completedCount / totalLessons) * 100);
-
-    // Continue Watching pick: most recently watched unfinished lesson; else most recently watched
-    startedList.sort((a, b) => (b.resume.at || 0) - (a.resume.at || 0));
-    const continueItem = startedList.find(x => !x.done) || startedList[0] || null;
-
-    // Categories with counts
-    const catCounts = new Map();
-    for (const s of activeSystems) {
-      const c = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
-      catCounts.set(c, (catCounts.get(c) || 0) + 1);
-    }
-    const cats = [{ name: 'Бүгд', count: totalLessons }];
-    for (const [name, count] of catCounts.entries()) {
-      cats.push({ name, count });
-    }
-    if (state.category !== 'Бүгд' && !catCounts.has(state.category)) {
-      state.category = 'Бүгд';
-    }
-
-    // Build Overall Progress Dashboard HTML
-    const progressDashHtml =
-      '<section class="progress-dash" aria-label="Нийт явцын самбар">' +
-        '<div class="progress-dash-top">' +
-          '<div>' +
-            '<div class="progress-dash-eyebrow">НИЙТ ЯВЦЫН САМБАР</div>' +
-            '<h2 class="progress-dash-title">Сургалтын гүйцэтгэл</h2>' +
-          '</div>' +
-          '<div class="progress-dash-pct">' + overallPct + '<span>%</span></div>' +
-        '</div>' +
-        '<div class="progress-dash-bar" role="progressbar" aria-valuenow="' + overallPct + '" aria-valuemin="0" aria-valuemax="100">' +
-          '<span style="width:' + overallPct + '%"></span>' +
-        '</div>' +
-        '<div class="progress-dash-stats">' +
-          '<div class="pstat">' +
-            '<span class="pstat-label">Дуусгасан хичээл</span>' +
-            '<strong class="pstat-val">' + completedCount + ' / ' + totalLessons + '</strong>' +
-          '</div>' +
-          '<div class="pstat">' +
-            '<span class="pstat-label">Нийт үзсэн хугацаа</span>' +
-            '<strong class="pstat-val">' + esc(formatCompactDurationMs(totalSpentMs)) + '</strong>' +
-          '</div>' +
-          '<div class="pstat">' +
-            '<span class="pstat-label">Үзэж байгаа</span>' +
-            '<strong class="pstat-val">' + inProgressCount + ' хичээл</strong>' +
-          '</div>' +
-        '</div>' +
-      '</section>';
-
-    // Build Continue Watching Banner HTML
-    let continueHtml = '';
-    if (continueItem) {
-      const cs = continueItem.sys;
-      const cPos = continueItem.resume.pos;
-      const cDone = continueItem.done;
-      const cPct = continueItem.pct;
-      const hasResumeTs = !cDone && cPos > 5;
-      const subLabel = hasResumeTs
-        ? (formatTimestamp(cPos) + '-оос үргэлжлүүлэх · ' + cPct + '% үзсэн')
-        : (cDone ? 'Дууссан хичээл · Дахин үзэх боломжтой' : (cPct + '% үзсэн'));
-      const ctaLabel = hasResumeTs
-        ? (formatTimestamp(cPos) + '-оос үргэлжлүүлэх')
-        : (cDone ? 'Дахин үзэх' : 'Үргэлжлүүлэн үзэх');
-
-      continueHtml =
-        '<section class="continue-card" aria-label="Үргэлжлүүлэн үзэх">' +
-          '<div class="continue-card-body">' +
-            '<div class="continue-eyebrow">' +
-              '<span class="continue-dot" aria-hidden="true"></span>' +
-              '<span>ҮРГЭЛЖЛҮҮЛЭН ҮЗЭХ</span>' +
-              '<span class="cat-badge">' + esc(cs.category || 'Ерөнхий') + '</span>' +
-            '</div>' +
-            '<h3 class="continue-title">' + esc(cs.title) + '</h3>' +
-            '<div class="continue-meta">' + esc(subLabel) + '</div>' +
-            '<div class="continue-prog" aria-hidden="true"><span style="width:' + cPct + '%"></span></div>' +
-          '</div>' +
-          '<div class="continue-card-act">' +
-            '<button type="button" class="btn-continue" data-open-slug="' + esc(cs.slug) + '">' +
-              '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
-              '<span>' + esc(ctaLabel) + '</span>' +
-            '</button>' +
-          '</div>' +
-        '</section>';
-    }
-
-    mainEl.innerHTML =
-      '<div class="k">' + esc(learnerName) + '</div>' +
-      '<h1>Видео хичээлүүд</h1>' +
-      '<div class="dash-stack">' +
-        progressDashHtml +
-        continueHtml +
-      '</div>' +
-      '<div class="catalog-controls">' +
-        '<div class="search-wrap">' +
-          '<svg class="search-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
-          '<input id="catalogSearch" type="text" placeholder="Хичээл хайх..." aria-label="Хичээл хайх" value="' + esc(state.search) + '">' +
-          '<button type="button" id="btnClearSearch" class="search-clear" aria-label="Хайлт цэвэрлэх"' + (state.search ? '' : ' hidden') + '>×</button>' +
-        '</div>' +
-        '<div class="filter-pills" id="catPills" role="tablist" aria-label="Ангиллаар шүүх">' +
-          cats.map(c =>
-            '<button type="button" class="pill-btn ' + (state.category === c.name ? 'on' : '') + '" data-cat="' + esc(c.name) + '">' +
-              '<span>' + esc(c.name) + '</span>' +
-              '<span class="chip-count">' + c.count + '</span>' +
-            '</button>'
-          ).join('') +
-        '</div>' +
-      '</div>' +
-      '<div id="catalogGridWrap"></div>';
-
-    // Wire continue button
-    mainEl.querySelectorAll('.continue-card [data-open-slug]').forEach(btn => {
-      btn.onclick = () => { location.hash = '#/system/' + encodeURIComponent(btn.dataset.openSlug); };
-    });
-
-    const searchInput = $('#catalogSearch', mainEl);
-    const clearBtn = $('#btnClearSearch', mainEl);
-    const pills = $('#catPills', mainEl);
-
-    const syncFilterUi = () => {
-      if (searchInput && searchInput.value !== state.search) searchInput.value = state.search;
-      if (clearBtn) clearBtn.hidden = !state.search;
-      if (pills) {
-        pills.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === state.category));
-      }
-    };
-
-    const renderCards = () => {
-      const q = state.search.trim().toLowerCase();
-      const filtered = activeSystems.filter(s => {
-        const sCat = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
-        if (state.category !== 'Бүгд' && sCat !== state.category) return false;
-        if (!q) return true;
-        const hay = [s.title, sCat, s.description, s.slug].join(' ').toLowerCase();
-        return hay.includes(q);
-      });
-
-      const wrap = $('#catalogGridWrap', mainEl);
-      if (!filtered.length) {
-        wrap.innerHTML =
-          '<div class="box empty-box">' +
-            '<div class="k">Хайлтын үр дүн</div>' +
-            '<h2>Тохирох хичээл олдсонгүй</h2>' +
-            '<p>Хайлтын түлхүүр үг эсвэл сонгосон ангиллаа өөрчлөөд дахин оролдоно уу.</p>' +
-            '<button type="button" class="alt" id="btnResetFilter">Шүүлтүүр цэвэрлэх</button>' +
-          '</div>';
-        const resetBtn = $('#btnResetFilter', wrap);
-        if (resetBtn) {
-          resetBtn.onclick = () => {
-            state.search = '';
-            state.category = 'Бүгд';
-            syncFilterUi();
-            renderCards();
-            if (searchInput) searchInput.focus();
-          };
+      if (done) doneCount++;
+      if (act && act.spent_ms) totalSpentMs += Number(act.spent_ms) || 0;
+      const info = getLessonResumeInfo(s.id, act);
+      if (!done && (info.pos > 0 || pct > 0)) {
+        if (!resumeCandidate || info.updatedAt > resumeCandidate.updatedAt) {
+          resumeCandidate = { sys: s, pos: info.pos, dur: info.dur || parseDurationLabelToSec(s.duration), pct, updatedAt: info.updatedAt };
         }
-        return;
       }
+    }
+    const overallPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
-      wrap.innerHTML = '<div class="grid">' + filtered.map(s => {
-        const act = state.activityMap[s.id] || null;
-        const pct = getLessonPct(s.id, act);
-        const done = isLessonCompleted(act);
-        const resume = getLessonResumeInfo(s.id, act);
-        const sCat = (s.category || 'Ерөнхий').trim() || 'Ерөнхий';
-        const hasPdf = Boolean(s.guide_pdf_url);
+    const catCounts = new Map();
+    for (const s of activeSystems) { const c = (s.category || 'Ерөнхий').trim(); catCounts.set(c, (catCounts.get(c) || 0) + 1); }
+    const categories = ['Бүгд', ...Array.from(catCounts.keys())];
+    if (!categories.includes(state.category)) state.category = 'Бүгд';
 
-        let statusBadge = '<span class="badge-new">Шинэ</span>';
-        if (done) statusBadge = '<span class="badge-done">Дууссан ✓</span>';
-        else if (pct > 0 || resume.pos > 5) statusBadge = '<span class="badge-prog">Үзэж байгаа · ' + pct + '%</span>';
-
-        const btnLabel = done
-          ? 'Дахин үзэх'
-          : (resume.pos > 5 ? (formatTimestamp(resume.pos) + '-оос үргэлжлүүлэх') : (pct > 0 ? 'Үргэлжлүүлэх' : 'Хичээл үзэх'));
-
-        return '<article class="box lesson-card">' +
-          '<div class="card-top-row">' +
-            '<span class="cat-badge">' + esc(sCat) + '</span>' +
-            statusBadge +
-          '</div>' +
-          '<h3>' + esc(s.title) + '</h3>' +
-          '<p>' + esc(s.description || 'Энэ системийн алхамчилсан видео заавар.') + '</p>' +
-          '<div class="card-meta">' +
-            '<span class="card-dur">' + esc(s.duration || 'Видео') + '</span>' +
-            (hasPdf
-              ? '<span class="pdf-pill"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>PDF гарын авлага</span>'
-              : '') +
-          '</div>' +
-          '<div class="card-prog' + (done ? ' is-done' : '') + '" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-          '<button type="button" data-open-slug="' + esc(s.slug) + '">' + esc(btnLabel) + '</button>' +
-        '</article>';
-      }).join('') + '</div>';
-
-      wrap.querySelectorAll('[data-open-slug]').forEach(btn => {
-        btn.onclick = () => { location.hash = '#/system/' + encodeURIComponent(btn.dataset.openSlug); };
+    const q = state.search.trim().toLowerCase();
+    let filtered = activeSystems.filter(s => {
+      if (state.category !== 'Бүгд' && (s.category || 'Ерөнхий').trim() !== state.category) return false;
+      if (!q) return true;
+      const hay = [s.title, s.category, s.description, ...(Array.isArray(s.steps) ? s.steps : [])].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+    if (state.sort === 'unfinished') {
+      filtered = [...filtered].sort((a, b) => {
+        const da = isLessonCompleted(state.activityMap[a.id]) ? 1 : 0;
+        const db = isLessonCompleted(state.activityMap[b.id]) ? 1 : 0;
+        return da !== db ? (da - db) : ((a.sort_order ?? 0) - (b.sort_order ?? 0));
       });
-    };
-
-    if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        state.search = searchInput.value;
-        if (clearBtn) clearBtn.hidden = !state.search;
-        renderCards();
-      });
-    }
-    if (clearBtn) {
-      clearBtn.onclick = () => {
-        state.search = '';
-        syncFilterUi();
-        renderCards();
-        if (searchInput) searchInput.focus();
-      };
-    }
-    if (pills) {
-      pills.querySelectorAll('[data-cat]').forEach(btn => {
-        btn.onclick = () => {
-          state.category = btn.dataset.cat;
-          syncFilterUi();
-          renderCards();
-        };
-      });
+    } else if (state.sort === 'newest') {
+      filtered = [...filtered].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
     }
 
-    renderCards();
-  }
-
-  // ---------- Lesson Watch View (Video + Tracking + Notes + Q&A) ----------
-  function renderSystemWatch(slug) {
-    document.body.classList.remove('is-gate');
-    const sys = state.systems.find(s => s.slug === slug);
-    if (!sys) {
-      mainEl.innerHTML =
-        '<div class="box empty-box">' +
-          '<div class="k">Олдсонгүй</div>' +
-          '<h2>Энэ хичээл олдсонгүй</h2>' +
-          '<p>Хичээл устгагдсан эсвэл холбоос буруу байж магадгүй.</p>' +
-          '<button type="button" id="btnBackCat">Хичээлүүд рүү буцах</button>' +
-        '</div>';
-      $('#btnBackCat', mainEl).onclick = () => { location.hash = '#/'; };
-      return;
-    }
-
-    const myVersion = state.routeVersion;
-    const vid = parseVideoSource(sys.video_url);
-    const act = state.activityMap[sys.id] || {
-      spent_ms: 0, watched_pct: 0, last_position: 0, last_position_seconds: 0,
-      duration_seconds: 0, completed: false, completed_at: null
-    };
-    const resumeInfo = getLessonResumeInfo(sys.id, act);
-    const initialDone = isLessonCompleted(act);
-    const initialPct = getLessonPct(sys.id, act);
-    const steps = Array.isArray(sys.steps) ? sys.steps.filter(Boolean) : [];
-    const sysQuestions = state.questions.filter(q => q.system_id === sys.id);
-    const pdfUrl = (sys.guide_pdf_url || '').trim();
-    const pdfName = (sys.guide_pdf_name || '').trim() || (pdfUrl ? extractFilenameFromUrl(pdfUrl) : '');
-
-    let playerHtml = '<div class="video-empty">Видео холбоос хараахан оруулаагүй байна.</div>';
-    if (vid.kind === 'youtube') {
-      playerHtml = '<div class="yt-wrap"><iframe src="' + esc(vid.src) + '" title="' + esc(sys.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>';
-    } else if (vid.kind === 'video') {
-      playerHtml = '<video id="lessonVideo" controls playsinline preload="metadata" src="' + esc(vid.src) + '"></video>';
-    }
-
-    const shouldShowResumeInit = vid.kind === 'video' && resumeInfo.pos > 5 && (!resumeInfo.dur || resumeInfo.pos < resumeInfo.dur - 5);
-
-    const resumeBannerHtml = vid.kind === 'video'
-      ? '<div id="resumeBanner" class="resume-banner"' + (shouldShowResumeInit ? '' : ' hidden') + '>' +
-          '<div class="resume-banner-text">' +
-            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' +
-            '<span>Өмнө зогссон <strong id="resumeTsLabel">' + esc(formatTimestamp(resumeInfo.pos)) + '</strong>-оос үргэлжлүүллээ</span>' +
+    const continueHtml = resumeCandidate
+      ? '<div class="continue-bar" id="continueBar" role="button" tabindex="0" data-slug="' + esc(resumeCandidate.sys.slug) + '">' +
+          '<div class="continue-thumb">' + renderThumbHtml(resumeCandidate.sys, { mini: true }) + '</div>' +
+          '<div class="continue-info">' +
+            '<div class="continue-kicker">Үргэлжлүүлэн үзэх</div>' +
+            '<div class="continue-title">' + esc(resumeCandidate.sys.title) + '</div>' +
+            '<div class="continue-meta tnum"><span>' + formatTimestamp(resumeCandidate.pos) + (resumeCandidate.dur > 0 ? ' / ' + formatTimestamp(resumeCandidate.dur) : '') + ' · ' + resumeCandidate.pct + '%</span>' +
+              '<div class="progress-track"><div class="progress-fill" style="width:' + resumeCandidate.pct + '%"></div></div></div>' +
           '</div>' +
-          '<button type="button" class="alt btn-sm" id="btnRestartVideo">Эхнээс нь үзэх</button>' +
+          '<div class="continue-cta"><span class="btn btn-primary btn-sm">' + ICO.playSm + ' Үргэлжлүүлэх</span></div>' +
         '</div>'
       : '';
 
-    const pdfCardHtml = pdfUrl
-      ? '<div class="pdf-guide-card">' +
-          '<div class="pdf-guide-left">' +
-            '<div class="pdf-guide-ico" aria-hidden="true">' +
-              '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' +
+    const gridHtml = filtered.length
+      ? '<div class="lesson-grid">' + filtered.map(s => {
+          const act = state.activityMap[s.id];
+          const done = isLessonCompleted(act);
+          const pct = getLessonPct(s.id, act);
+          const statusCls = done ? 'done' : (pct > 0 ? 'prog' : '');
+          const statusTxt = done ? 'Дууссан' : (pct > 0 ? (pct + '% үзсэн') : 'Шинэ');
+          const hasPdf = Boolean(s.guide_pdf_url);
+          return '<article class="lesson-card" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
+            '<div class="lesson-thumb">' + renderThumbHtml(s, { pct, done }) + '</div>' +
+            '<div class="lesson-body">' +
+              '<div class="lesson-status-row"><span class="status-dot-label ' + statusCls + ' tnum"><span class="status-dot"></span>' + statusTxt + '</span></div>' +
+              '<h2 class="lesson-card-title">' + esc(s.title) + '</h2>' +
+              '<p class="lesson-card-desc">' + esc(s.description || 'Алхамчилсан видео заавар') + '</p>' +
+              '<div class="lesson-card-foot">' + (hasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '<span></span>') + '<span class="card-cue">Үзэх →</span></div>' +
             '</div>' +
-            '<div class="pdf-guide-info">' +
-              '<div class="pdf-guide-eyebrow">PDF ГАРЫН АВЛАГА</div>' +
-              '<div class="pdf-guide-name">' + esc(pdfName) + '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="pdf-guide-actions">' +
-            '<a class="pdf-btn-primary" href="' + esc(pdfUrl) + '" target="_blank" rel="noopener noreferrer" download="' + esc(pdfName) + '">' +
-              '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
-              '<span>PDF татах</span>' +
-            '</a>' +
-            '<a class="pdf-btn-sec" href="' + esc(pdfUrl) + '" target="_blank" rel="noopener noreferrer">Шинэ цонхоор нээх</a>' +
-          '</div>' +
-        '</div>'
-      : '';
+          '</article>';
+        }).join('') + '</div>'
+      : '<div class="empty-box"><h3>' + (totalCount === 0 ? 'Одоогоор хичээл нэмэгдээгүй байна' : 'Хайлтад тохирох хичээл олдсонгүй') + '</h3><p>' + (totalCount === 0 ? 'Удахгүй шинэ видео сургалтууд байрших болно.' : 'Өөр түлхүүр үг эсвэл ангилал сонгож үзнэ үү.') + '</p>' + (totalCount > 0 ? '<button type="button" class="btn btn-secondary" id="btnResetFilters">Шүүлтүүр цэвэрлэх</button>' : '') + '</div>';
 
     mainEl.innerHTML =
-      '<a class="back-link" href="#/">← Бүх хичээл</a>' +
-      '<div class="lesson-head">' +
-        '<div class="k">' + esc(sys.category || 'Ерөнхий') + '</div>' +
-        '<h2>' + esc(sys.title) + '</h2>' +
-        '<div class="lesson-stats">' +
-          '<span id="watchStatText">' + esc(sys.duration || 'Видео') + ' · ' + initialPct + '% үзсэн · ' + esc(formatDurationMs(act.spent_ms || 0)) + '</span>' +
-          (initialDone ? '<span class="badge-done" id="doneBadge">Дууссан ✓</span>' : '<span class="badge-done" id="doneBadge" hidden>Дууссан ✓</span>') +
-          (vid.kind === 'youtube'
-            ? '<button type="button" class="alt btn-sm" id="btnMarkComplete">' + (initialDone ? 'Дууссан ✓' : 'Үзсэн гэж тэмдэглэх') + '</button>'
-            : '') +
+      '<div class="page-wrap">' +
+        '<div class="catalog-head">' +
+          '<div class="catalog-title-group"><h1 class="catalog-title">Сургалтын сан</h1><span class="catalog-count tnum">' + totalCount + ' хичээл</span></div>' +
+          '<div class="progress-inline tnum"><span class="progress-inline-stat">' + doneCount + '/' + totalCount + ' дууссан <span>· ' + overallPct + '%</span></span>' +
+            '<div class="progress-track"><div class="progress-fill' + (overallPct === 100 && totalCount > 0 ? ' done' : '') + '" style="width:' + overallPct + '%"></div></div>' +
+            '<span class="progress-inline-sep"></span><span class="progress-inline-time">Нийт ' + formatShortMinutesMs(totalSpentMs) + '</span></div>' +
         '</div>' +
-      '</div>' +
-      '<div class="video-shell">' + playerHtml + '</div>' +
-      resumeBannerHtml +
-      pdfCardHtml +
-      '<div class="box">' +
-        (sys.description ? '<p>' + esc(sys.description) + '</p>' : '') +
-        (steps.length
-          ? '<h3>Алхам бүрээр</h3><ol class="steps-list">' + steps.map(st => '<li>' + esc(st) + '</li>').join('') + '</ol>'
-          : '') +
-        '<h3>Миний тэмдэглэл</h3>' +
-        '<form id="noteForm">' +
-          '<textarea id="noteInput" maxlength="2000" placeholder="Тэмдэглэл бичих…" required></textarea>' +
-          '<button type="submit" class="btn-full" id="btnSaveNote">Тэмдэглэл хадгалах</button>' +
-        '</form>' +
-        '<div id="noteErr" class="msg-err" role="alert"></div>' +
-        '<div id="notesList" class="note-list"><small>Тэмдэглэл ачаалж байна…</small></div>' +
-      '</div>' +
-      '<div class="box">' +
-        '<h3>Асуулт, хариулт</h3>' +
-        '<p>Энэ хичээлтэй холбоотой тодруулах зүйл байвал асуултаа үлдээгээрэй. ТЦҮЗГ-ын мэргэжилтэн хариулна.</p>' +
-        '<form id="qaForm">' +
-          '<textarea id="qaInput" maxlength="1000" placeholder="Асуултаа энд бичнэ үү…" required></textarea>' +
-          '<button type="submit" class="btn-full" id="btnAskQ">Асуулт илгээх</button>' +
-        '</form>' +
-        '<div id="qaList" class="qa-list">' + renderQuestionItems(sysQuestions) + '</div>' +
+        continueHtml +
+        '<div class="filter-toolbar">' +
+          '<div class="cat-tabs" role="tablist" aria-label="Ангилал">' +
+            categories.map(c => {
+              const cnt = c === 'Бүгд' ? totalCount : (catCounts.get(c) || 0);
+              return '<button type="button" class="cat-pill' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + ' <span class="cat-pill-cnt">' + cnt + '</span></button>';
+            }).join('') +
+          '</div>' +
+          '<div class="filter-controls">' +
+            '<div class="search-wrap">' + ICO.search + '<input type="search" class="search-input" id="catSearch" placeholder="Хичээл хайх…" value="' + esc(state.search) + '" aria-label="Хичээл хайх">' +
+              (state.search ? '<button type="button" class="search-clear" id="btnClearSearch" aria-label="Цэвэрлэх">×</button>' : '<span class="search-kbd">/</span>') +
+            '</div>' +
+            '<select class="sort-select" id="catSort" aria-label="Эрэмбэлэх">' +
+              '<option value="order"' + (state.sort === 'order' ? ' selected' : '') + '>Дарааллаар</option>' +
+              '<option value="unfinished"' + (state.sort === 'unfinished' ? ' selected' : '') + '>Дуусаагүй нь эхэнд</option>' +
+              '<option value="newest"' + (state.sort === 'newest' ? ' selected' : '') + '>Шинээр нэмэгдсэн</option>' +
+            '</select>' +
+          '</div>' +
+        '</div>' +
+        gridHtml +
       '</div>';
 
-    // ----- Watch-time tracking & auto-resume -----
-    let localSpentMs = Number(act.spent_ms) || 0;
-    let localPct = initialPct;
-    let localDone = initialDone;
-    let lastSyncedPosSec = resumeInfo.pos;
-
-    const refreshStatUi = () => {
-      const el = $('#watchStatText', mainEl);
-      if (el) el.textContent = (sys.duration || 'Видео') + ' · ' + localPct + '% үзсэн · ' + formatDurationMs(localSpentMs);
-      const badge = $('#doneBadge', mainEl);
-      if (badge) badge.hidden = !localDone;
-      const btnDone = $('#btnMarkComplete', mainEl);
-      if (btnDone && localDone) btnDone.textContent = 'Дууссан ✓';
-    };
-
-    const sendHeartbeat = async (deltaMs, pct, pos, completed, durSec, forceSync = false) => {
-      const posSec = Math.max(0, Math.round(Number(pos) || 0));
-      const safeDur = Math.max(0, Math.round(Number(durSec) || resumeInfo.dur || 0));
-      saveLocalResume(sys.id, posSec, safeDur);
-
-      if (!learnerIdentity() && !hasLearnerToken()) return;
-      const safeDelta = Math.max(0, Math.min(Math.round(deltaMs || 0), 60000));
-      const calcPct = safeDur > 0 ? Math.min(100, Math.round((posSec / safeDur) * 100)) : 0;
-      const safePct = Math.max(localPct, Math.min(100, Math.round(Math.max(pct || 0, calcPct))));
-      const done = Boolean(localDone || completed || safePct >= 85 || (safeDur > 0 && posSec >= Math.round(safeDur * 0.85)));
-      const posChanged = Math.abs(posSec - lastSyncedPosSec) >= 2;
-      if (!forceSync && safeDelta <= 0 && safePct === localPct && done === localDone && !posChanged) return;
-
-      localSpentMs += safeDelta;
-      localPct = done ? 100 : safePct;
-      localDone = done;
-      lastSyncedPosSec = posSec;
-
-      const nowIso = new Date().toISOString();
-      state.activityMap[sys.id] = {
-        user_id: learnerIdentity() || null,
-        system_id: sys.id,
-        spent_ms: localSpentMs,
-        watched_seconds: Math.floor(localSpentMs / 1000),
-        watched_pct: localPct,
-        last_position: posSec,
-        last_position_seconds: posSec,
-        duration_seconds: safeDur,
-        completed: done,
-        completed_at: done ? (act.completed_at || nowIso) : null,
-        updated_at: nowIso,
-        last_watched_at: nowIso
-      };
-      refreshStatUi();
-
-      try {
-        if (hasLearnerToken()) {
-          await sb.rpc('learner_record_watch', {
-            p_token: state.learnerToken,
-            p_system_id: sys.id,
-            p_delta_ms: safeDelta,
-            p_watched_pct: localPct,
-            p_last_position: posSec,
-            p_completed: done,
-            p_position_seconds: posSec,
-            p_duration_seconds: safeDur
-          });
-        } else {
-          await sb.rpc('record_training_watch', {
-            p_system_id: sys.id,
-            p_delta_ms: safeDelta,
-            p_watched_pct: localPct,
-            p_last_position: posSec,
-            p_completed: done,
-            p_position_seconds: posSec,
-            p_duration_seconds: safeDur
-          });
-        }
-      } catch (_) {}
-    };
-
-    const cleanups = [];
-
-    if (vid.kind === 'video') {
-      const video = $('#lessonVideo', mainEl);
-      const resumeBanner = $('#resumeBanner', mainEl);
-      const resumeTsLabel = $('#resumeTsLabel', mainEl);
-      const btnRestart = $('#btnRestartVideo', mainEl);
-      let playStartAt = 0;
-      let timerId = null;
-      let lastTimeUpdateSync = 0;
-      let didAutoSeek = false;
-
-      const flushVideo = (isEnded = false, forceSync = false) => {
-        const now = performance.now();
-        const delta = playStartAt ? (now - playStartAt) : 0;
-        if (playStartAt) playStartAt = now;
-        const dur = Number(video.duration) || resumeInfo.dur || 0;
-        const cur = isEnded && dur > 0 ? dur : (Number(video.currentTime) || 0);
-        const pct = isEnded ? 100 : (dur > 0 ? Math.round((cur / dur) * 100) : localPct);
-        sendHeartbeat(delta, pct, cur, isEnded, dur, forceSync);
-      };
-
-      const applyAutoResume = () => {
-        if (didAutoSeek) return;
-        const savedPos = resumeInfo.pos;
-        const dur = Number(video.duration) || 0;
-        if (savedPos > 5 && (!dur || savedPos < dur - 5)) {
-          didAutoSeek = true;
-          try { video.currentTime = savedPos; } catch (_) {}
-          if (resumeTsLabel) resumeTsLabel.textContent = formatTimestamp(savedPos);
-          if (resumeBanner) resumeBanner.hidden = false;
-        } else if (resumeBanner) {
-          resumeBanner.hidden = true;
-        }
-      };
-
-      video.addEventListener('loadedmetadata', applyAutoResume);
-      if (video.readyState >= 1) applyAutoResume();
-
-      if (btnRestart) {
-        btnRestart.onclick = () => {
-          didAutoSeek = true;
-          try { video.currentTime = 0; } catch (_) {}
-          if (resumeBanner) resumeBanner.hidden = true;
-          const dur = Number(video.duration) || resumeInfo.dur || 0;
-          sendHeartbeat(0, localPct, 0, localDone, dur, true);
-          video.play().catch(() => {});
-        };
-      }
-
-      video.addEventListener('playing', () => {
-        playStartAt = performance.now();
-        clearInterval(timerId);
-        timerId = setInterval(() => {
-          if (!video.paused && !video.ended) flushVideo(false);
-        }, 10000);
-      });
-
-      video.addEventListener('timeupdate', () => {
-        const now = performance.now();
-        if (!video.paused && now - lastTimeUpdateSync >= 10000) {
-          lastTimeUpdateSync = now;
-          flushVideo(false);
-        }
-      });
-
-      video.addEventListener('pause', () => {
-        flushVideo(false, true);
-        playStartAt = 0;
-        clearInterval(timerId);
-      });
-
-      video.addEventListener('ended', () => {
-        flushVideo(true, true);
-        playStartAt = 0;
-        clearInterval(timerId);
-      });
-
-      const onHide = () => {
-        if (Number(video.currentTime) > 0 || !video.paused) flushVideo(false, true);
-        playStartAt = 0;
-      };
-      const onVis = () => {
-        if (document.visibilityState === 'hidden') onHide();
-      };
-      window.addEventListener('pagehide', onHide);
-      window.addEventListener('beforeunload', onHide);
-      document.addEventListener('visibilitychange', onVis);
-      cleanups.push(() => {
-        clearInterval(timerId);
-        onHide();
-        window.removeEventListener('pagehide', onHide);
-        window.removeEventListener('beforeunload', onHide);
-        document.removeEventListener('visibilitychange', onVis);
-      });
-    } else if (vid.kind === 'youtube') {
-      let lastTick = performance.now();
-      const flushYt = () => {
-        const now = performance.now();
-        if (document.visibilityState === 'visible') {
-          const delta = now - lastTick;
-          if (delta >= 2000) sendHeartbeat(delta, Math.max(localPct, 10), 0, false, 0);
-        }
-        lastTick = now;
-      };
-      const timerId = setInterval(flushYt, 10000);
-      const onVis = () => { lastTick = performance.now(); };
-      document.addEventListener('visibilitychange', onVis);
-      window.addEventListener('pagehide', flushYt);
-      cleanups.push(() => {
-        clearInterval(timerId);
-        flushYt();
-        document.removeEventListener('visibilitychange', onVis);
-        window.removeEventListener('pagehide', flushYt);
-      });
-
-      const btnMark = $('#btnMarkComplete', mainEl);
-      if (btnMark) {
-        btnMark.onclick = async () => {
-          await sendHeartbeat(0, 100, 0, true, 0, true);
-          toast('Хичээлийг үзсэн гэж тэмдэглэлээ', 'ok');
-        };
-      }
+    const contBar = $('#continueBar', mainEl);
+    if (contBar) {
+      const go = () => { location.hash = '#/lesson/' + encodeURIComponent(contBar.dataset.slug); };
+      contBar.onclick = go;
+      contBar.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     }
-
-    state.cleanup = () => cleanups.forEach(fn => fn());
-
-    // ----- Personal Notes -----
-    async function loadNotes() {
-      const host = $('#notesList', mainEl);
-      if (!host) return;
-      if (!hasLearnerToken() && (!state.authUser || !state.authUser.id)) {
-        host.innerHTML = '<small>Тэмдэглэл хадгалахын тулд нэвтэрнэ үү.</small>';
-        return;
-      }
-      let rows = [];
-      if (hasLearnerToken()) {
-        const okBoot = await refreshLearnerBootstrap();
-        if (myVersion !== state.routeVersion || !host.isConnected) return;
-        if (!okBoot) {
-          host.innerHTML = '<div class="msg-err">Нэвтрэх хугацаа дууссан байна. Дахин нэвтэрнэ үү.</div>';
-          return;
-        }
-        rows = (state.learnerNotes || []).filter(n => n.system_id === sys.id);
-      } else {
-        const { data, error } = await sb
-          .from('training_notes')
-          .select('id, body, created_at, system_id')
-          .eq('user_id', state.authUser.id)
-          .eq('system_id', sys.id)
-          .order('created_at', { ascending: false });
-
-        if (myVersion !== state.routeVersion || !host.isConnected) return;
-        if (error) {
-          host.innerHTML = '<div class="msg-err">' + esc(error.message) + '</div>';
-          return;
-        }
-        rows = data || [];
-      }
-      if (!rows.length) {
-        host.innerHTML = '<small>Одоогоор тэмдэглэл байхгүй байна.</small>';
-        return;
-      }
-      host.innerHTML = rows.map(n =>
-        '<div class="line note-item">' +
-          '<div class="note-body">' + esc(n.body) + '<span class="note-time">' + esc(formatUbDateTime(n.created_at)) + '</span></div>' +
-          '<button type="button" class="alt btn-sm" data-del-note="' + esc(n.id) + '">Устгах</button>' +
-        '</div>'
-      ).join('');
-
-      host.querySelectorAll('[data-del-note]').forEach(btn => {
-        btn.onclick = async () => {
-          btn.disabled = true;
-          let delErr = null;
-          if (hasLearnerToken()) {
-            const delRes = await sb.rpc('learner_delete_note', { p_token: state.learnerToken, p_note_id: btn.dataset.delNote });
-            if (delRes.error || !delRes.data || !delRes.data.ok) delErr = delRes.error || { message: 'Устгаж чадсангүй' };
-          } else {
-            ({ error: delErr } = await sb.from('training_notes').delete().eq('id', btn.dataset.delNote));
-          }
-          if (delErr) {
-            toast('Тэмдэглэл устгахад алдаа гарлаа: ' + delErr.message, 'err');
-            btn.disabled = false;
-            return;
-          }
-          toast('Тэмдэглэл устгагдлаа', 'ok');
-          loadNotes();
-        };
-      });
+    mainEl.querySelectorAll('.lesson-card').forEach(card => {
+      const go = () => { location.hash = '#/lesson/' + encodeURIComponent(card.dataset.slug); };
+      card.onclick = go;
+      card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    });
+    mainEl.querySelectorAll('.cat-pill').forEach(btn => {
+      btn.onclick = () => { state.category = btn.dataset.cat; syncCatalogHash(); renderCatalog(); };
+    });
+    const sortEl = $('#catSort', mainEl);
+    if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; syncCatalogHash(); renderCatalog(); };
+    const searchEl = $('#catSearch', mainEl);
+    if (searchEl) {
+      let timer = null;
+      searchEl.oninput = () => {
+        clearTimeout(timer);
+        const val = searchEl.value;
+        timer = setTimeout(() => {
+          state.search = val; syncCatalogHash(); renderCatalog();
+          const fresh = $('#catSearch', mainEl);
+          if (fresh) { fresh.focus(); fresh.setSelectionRange(val.length, val.length); }
+        }, 160);
+      };
     }
+    const clearBtn = $('#btnClearSearch', mainEl);
+    if (clearBtn) clearBtn.onclick = () => { state.search = ''; syncCatalogHash(); renderCatalog(); };
+    const resetBtn = $('#btnResetFilters', mainEl);
+    if (resetBtn) resetBtn.onclick = () => { state.search = ''; state.category = 'Бүгд'; state.sort = 'order'; syncCatalogHash(); renderCatalog(); };
 
-    $('#noteForm', mainEl).onsubmit = async e => {
-      e.preventDefault();
-      const ta = $('#noteInput', mainEl);
-      const errEl = $('#noteErr', mainEl);
-      const btn = $('#btnSaveNote', mainEl);
-      const body = ta.value.trim();
-      errEl.textContent = '';
-      if (!body) return;
-      if (!hasLearnerToken() && (!state.authUser || !state.authUser.id)) {
-        errEl.textContent = 'Тэмдэглэл хадгалахын тулд дахин нэвтэрнэ үү.';
-        return;
-      }
-      setBtnBusy(btn, true, 'Хадгалж байна...');
-      let error = null;
-      if (hasLearnerToken()) {
-        const addRes = await sb.rpc('learner_add_note', { p_token: state.learnerToken, p_system_id: sys.id, p_body: body });
-        if (addRes.error || !addRes.data || !addRes.data.ok) error = addRes.error || { message: 'Тэмдэглэл хадгалж чадсангүй' };
-      } else {
-        ({ error } = await sb.from('training_notes').insert({
-          user_id: state.authUser.id,
-          system_id: sys.id,
-          body
-        }));
-      }
-      setBtnBusy(btn, false);
-      if (error) {
-        errEl.textContent = error.message;
-        return;
-      }
-      ta.value = '';
-      toast('Тэмдэглэл хадгалагдлаа', 'ok');
-      loadNotes();
-    };
-
-    loadNotes();
-
-    // ----- Q&A submit -----
-    $('#qaForm', mainEl).onsubmit = async e => {
-      e.preventDefault();
-      const ta = $('#qaInput', mainEl);
-      const btn = $('#btnAskQ', mainEl);
-      const question = ta.value.trim();
-      if (question.length < 3) {
-        toast('Асуултаа дэлгэрэнгүй бичнэ үү', 'err');
-        return;
-      }
-      setBtnBusy(btn, true, 'Илгээж байна...');
-      try {
-        if (hasLearnerToken() && !state.isAdmin) {
-          const qRes = await sb.rpc('learner_submit_question', {
-            p_token: state.learnerToken,
-            p_system_id: sys.id,
-            p_question: question
-          });
-          if (qRes.error) throw qRes.error;
-          if (!qRes.data || !qRes.data.ok) throw new Error('Асуулт илгээхэд алдаа гарлаа');
-        } else {
-          const { error } = await sb.rpc('submit_training_question', {
-            p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
-            p_system_id: sys.id,
-            p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
-            p_question: question
-          });
-          if (error) throw error;
-        }
-        ta.value = '';
-        await loadPortalData(true);
-        const fresh = state.questions.filter(q => q.system_id === sys.id);
-        $('#qaList', mainEl).innerHTML = renderQuestionItems(fresh);
-        toast('Асуулт амжилттай илгээгдлээ', 'ok');
-      } catch (err) {
-        toast(err.message || 'Асуулт илгээхэд алдаа гарлаа', 'err');
-      } finally {
-        setBtnBusy(btn, false);
+    const onKey = e => {
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement && document.activeElement.tagName) || '')) {
+        const inp = $('#catSearch', mainEl);
+        if (inp) { e.preventDefault(); inp.focus(); }
       }
     };
+    document.addEventListener('keydown', onKey);
+    state.cleanups.push(() => document.removeEventListener('keydown', onKey));
   }
 
-  function renderQuestionItems(items) {
-    if (!items || !items.length) {
-      return '<small>Энэ хичээл дээр одоогоор асуулт алга байна.</small>';
+  function renderLessonWorkspace(slug) {
+    const activeSystems = state.systems.filter(s => s.is_active !== false);
+    const sys = state.systems.find(s => s.slug === slug);
+    if (!sys) {
+      mainEl.innerHTML = '<div class="page-wrap"><div class="empty-box"><h3>Хичээл олдсонгүй</h3><p>Энэ хичээл устгагдсан эсвэл холбоос буруу байна.</p><a class="btn btn-primary" href="#/">Хичээлийн сан руу буцах</a></div></div>';
+      return;
     }
-    return items.map(q =>
-      '<div class="qa-item">' +
-        '<div class="qa-meta">' +
-          '<span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span>' +
-          '<small>' + esc(formatUbDateTime(q.created_at)) + '</small>' +
+    const idx = activeSystems.findIndex(s => s.id === sys.id);
+    const prevSys = idx > 0 ? activeSystems[idx - 1] : null;
+    const nextSys = idx >= 0 && idx < activeSystems.length - 1 ? activeSystems[idx + 1] : null;
+    const vsrc = parseVideoSource(sys.video_url);
+    const act = state.activityMap[sys.id] || null;
+    const resumeInfo = getLessonResumeInfo(sys.id, act);
+    const pct = getLessonPct(sys.id, act);
+    const spentMs = act ? (Number(act.spent_ms) || 0) : 0;
+    const steps = Array.isArray(sys.steps) ? sys.steps.filter(Boolean) : [];
+    const lessonQuestions = state.questions.filter(q => q.system_id === sys.id);
+    const lessonNotes = state.learnerNotes.filter(n => n.system_id === sys.id);
+    const hasPdf = Boolean(sys.guide_pdf_url);
+    const pdfName = sys.guide_pdf_name || extractFilenameFromUrl(sys.guide_pdf_url);
+    const shouldResume = vsrc.kind === 'video' && resumeInfo.pos >= 5 && (!resumeInfo.dur || resumeInfo.pos < resumeInfo.dur - 4);
+
+    let stageHtml = '<div class="video-empty">Видео холбоос оруулаагүй байна.</div>';
+    if (vsrc.kind === 'video') {
+      stageHtml = '<video id="lessonVideo" controls playsinline preload="metadata"' + (sys.poster_url ? ' poster="' + esc(sys.poster_url) + '"' : '') + ' src="' + esc(vsrc.src) + '"></video>';
+    } else if (vsrc.kind === 'youtube') {
+      stageHtml = '<iframe src="' + esc(vsrc.src) + '" title="' + esc(sys.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
+    }
+
+    const overviewHtml =
+      '<p class="overview-desc">' + esc(sys.description || 'Энэ хичээлээр системийг ашиглах үндсэн алхмуудыг үзнэ.') + '</p>' +
+      (steps.length
+        ? '<div class="steps-card"><div class="steps-card-head">Хичээлийн алхмууд (' + steps.length + ')</div>' +
+            steps.map((st, i) => '<div class="step-row"><span class="step-num">' + String(i + 1).padStart(2, '0') + '</span><div class="step-text">' + esc(st) + '</div></div>').join('') +
+          '</div>'
+        : '');
+
+    const pdfHtml = hasPdf
+      ? '<div class="pdf-card"><div class="pdf-card-left"><div class="pdf-icon-box">' + ICO.pdf + '</div><div><div class="pdf-name">' + esc(pdfName) + '</div><div class="pdf-sub">PDF гарын авлага · Хэвлэх болон хадгалахад бэлэн</div></div></div>' +
+          '<div class="pdf-actions"><a class="btn btn-primary btn-sm" href="' + esc(sys.guide_pdf_url) + '" download="' + esc(pdfName) + '" target="_blank" rel="noopener">' + ICO.download + ' PDF татах</a>' +
+          '<a class="btn btn-secondary btn-sm" href="' + esc(sys.guide_pdf_url) + '" target="_blank" rel="noopener">' + ICO.external + ' Шинэ цонхоор</a></div></div>'
+      : '<div class="empty-box"><h3>PDF гарын авлага хавсаргаагүй байна</h3><p>Энэ хичээлд нэмэлт хэвлэмэл гарын авлага одоогоор байхгүй.</p></div>';
+
+    const qaHtml =
+      '<div class="qa-composer"><textarea id="qaInput" class="textarea" rows="2" placeholder="Энэ хичээлтэй холбоотой асуултаа бичнэ үү…"></textarea>' +
+        '<div class="qa-composer-foot"><span class="field-hint">Мэргэжилтэн хариу бичмэгц энд харагдана.</span><button type="button" class="btn btn-primary btn-sm" id="btnAskSubmit">Асуулт илгээх</button></div></div>' +
+      '<div class="qa-list" id="qaList">' + renderQaItemsHtml(lessonQuestions) + '</div>';
+
+    mainEl.innerHTML =
+      '<div class="page-wrap">' +
+        '<div class="lesson-nav-bar">' +
+          '<nav class="breadcrumb" aria-label="Байршил"><a href="#/">Хичээлүүд</a><span>/</span><span>' + esc(sys.category || 'Ерөнхий') + '</span><span>/</span><span class="breadcrumb-cur">' + esc(sys.title) + '</span></nav>' +
+          '<div class="lesson-prev-next">' +
+            (prevSys ? '<a class="btn btn-secondary btn-sm" href="#/lesson/' + esc(encodeURIComponent(prevSys.slug)) + '">← Өмнөх</a>' : '') +
+            (nextSys ? '<a class="btn btn-secondary btn-sm" href="#/lesson/' + esc(encodeURIComponent(nextSys.slug)) + '">Дараах →</a>' : '') +
+          '</div>' +
         '</div>' +
-        '<p class="qa-text">' + esc(q.question) + '</p>' +
-        (q.admin_reply
-          ? '<div class="qa-reply">' +
-              '<div class="qa-reply-head">ТЦҮЗГ-ын хариулт · ' + esc(formatUbDateTime(q.replied_at)) + '</div>' +
-              '<p>' + esc(q.admin_reply) + '</p>' +
-            '</div>'
-          : '') +
+        '<div class="lesson-workspace">' +
+          '<div class="lesson-main-col">' +
+            '<div class="video-stage">' + stageHtml + '</div>' +
+            (vsrc.kind === 'video'
+              ? '<div class="player-bar">' +
+                  '<div class="speed-group" role="group" aria-label="Тоглуулах хурд"><span class="speed-label">Хурд</span>' +
+                    SPEED_OPTIONS.map(sp => '<button type="button" class="speed-pill' + (state.playbackRate === sp ? ' active' : '') + '" data-speed="' + sp + '">' + sp + 'x</button>').join('') +
+                  '</div>' +
+                  '<div id="resumeSlot">' + (shouldResume ? '<span class="resume-pill tnum">' + formatTimestamp(resumeInfo.pos) + '-оос үргэлжлүүллээ <button type="button" id="btnRestartVideo">Эхнээс нь</button></span>' : '') + '</div>' +
+                  '<div class="kbd-hint"><kbd>Space</kbd> · <kbd>J</kbd>/<kbd>L</kbd> ±10с · <kbd>F</kbd></div>' +
+                '</div>'
+              : '') +
+            '<div class="lesson-head-row"><div>' +
+              '<h1 class="lesson-main-title">' + esc(sys.title) + '</h1>' +
+              '<div class="lesson-meta-line tnum"><span>' + esc(sys.category || 'Ерөнхий') + '</span>' +
+                (sys.duration ? '<span class="meta-sep">·</span><span>' + esc(sys.duration) + '</span>' : '') +
+                '<span class="meta-sep">·</span><span id="lessonPctStat">' + pct + '% үзсэн</span>' +
+                (spentMs > 0 ? '<span class="meta-sep">·</span><span id="lessonSpentStat">' + formatCompactDurationMs(spentMs) + '</span>' : '') +
+              '</div></div>' +
+              (hasPdf ? '<a class="btn btn-secondary btn-sm" href="' + esc(sys.guide_pdf_url) + '" download="' + esc(pdfName) + '" target="_blank" rel="noopener">' + ICO.download + ' PDF татах</a>' : '') +
+            '</div>' +
+            '<div class="detail-tabs" role="tablist">' +
+              '<button type="button" class="detail-tab' + (state.lessonDetailTab === 'overview' ? ' active' : '') + '" data-dtab="overview">Тойм ба алхам</button>' +
+              '<button type="button" class="detail-tab' + (state.lessonDetailTab === 'pdf' ? ' active' : '') + '" data-dtab="pdf">Гарын авлага (PDF)' + (hasPdf ? ' <span class="tab-badge">1</span>' : '') + '</button>' +
+              '<button type="button" class="detail-tab' + (state.lessonDetailTab === 'qa' ? ' active' : '') + '" data-dtab="qa">Асуулт, хариулт <span class="tab-badge tnum" id="qaCountBadge">' + lessonQuestions.length + '</span></button>' +
+            '</div>' +
+            '<div class="detail-pane" id="paneOverview"' + (state.lessonDetailTab === 'overview' ? '' : ' hidden') + '>' + overviewHtml + '</div>' +
+            '<div class="detail-pane" id="panePdf"' + (state.lessonDetailTab === 'pdf' ? '' : ' hidden') + '>' + pdfHtml + '</div>' +
+            '<div class="detail-pane" id="paneQa"' + (state.lessonDetailTab === 'qa' ? '' : ' hidden') + '>' + qaHtml + '</div>' +
+          '</div>' +
+          '<aside class="lesson-sidebar" aria-label="Тэмдэглэл ба хичээлийн жагсаалт">' +
+            '<div class="sidebar-tabs" role="tablist">' +
+              '<button type="button" class="sidebar-tab' + (state.lessonSideTab === 'notes' ? ' active' : '') + '" data-stab="notes">Тэмдэглэл <span class="tab-badge tnum" id="noteCountBadge">' + lessonNotes.length + '</span></button>' +
+              '<button type="button" class="sidebar-tab' + (state.lessonSideTab === 'playlist' ? ' active' : '') + '" data-stab="playlist">Жагсаалт <span class="tab-badge tnum">' + activeSystems.length + '</span></button>' +
+            '</div>' +
+            '<div id="sideNotesPane"' + (state.lessonSideTab === 'notes' ? '' : ' hidden') + '>' +
+              '<div class="note-composer"><div class="note-composer-top">' +
+                '<button type="button" class="ts-toggle-chip tnum" id="btnNoteTsToggle" title="Видеоны цагийг хавсаргах эсэх">' + ICO.clock + ' <span id="liveTsLabel">@ ' + formatTimestamp(resumeInfo.pos) + '</span></button>' +
+                '<span class="field-hint">Хувийн тэмдэглэл</span></div>' +
+                '<textarea id="noteInput" class="textarea" rows="2" placeholder="Чухал хэсгээ тэмдэглэж авна уу…"></textarea>' +
+                '<div class="note-composer-foot"><span>Ctrl+Enter хадгалах</span><button type="button" class="btn btn-primary btn-sm" id="btnSaveNote">Хадгалах</button></div>' +
+              '</div>' +
+              '<div class="notes-list" id="notesList"></div>' +
+            '</div>' +
+            '<div id="sidePlaylistPane"' + (state.lessonSideTab === 'playlist' ? '' : ' hidden') + '>' +
+              '<div class="playlist-list">' +
+                activeSystems.map((item, i) => {
+                  const a = state.activityMap[item.id];
+                  const d = isLessonCompleted(a);
+                  const p = getLessonPct(item.id, a);
+                  const cur = item.id === sys.id;
+                  return '<a class="playlist-row' + (cur ? ' active' : '') + '" href="#/lesson/' + esc(encodeURIComponent(item.slug)) + '">' +
+                    '<span class="playlist-idx ' + (d ? 'done' : (p > 0 ? 'prog' : '')) + '">' + (d ? ICO.check : String(i + 1)) + '</span>' +
+                    '<div class="playlist-info"><div class="playlist-title">' + esc(item.title) + '</div>' +
+                      '<div class="playlist-sub tnum"><span>' + esc(item.category || 'Ерөнхий') + '</span>' +
+                        (item.duration ? '<span>·</span><span>' + esc(item.duration) + '</span>' : '') +
+                        (p > 0 && !d ? '<span>·</span><span>' + p + '%</span>' : '') +
+                      '</div></div></a>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+          '</aside>' +
+        '</div>' +
+      '</div>';
+
+    mainEl.querySelectorAll('.detail-tab').forEach(btn => {
+      btn.onclick = () => {
+        state.lessonDetailTab = btn.dataset.dtab;
+        mainEl.querySelectorAll('.detail-tab').forEach(b => b.classList.toggle('active', b === btn));
+        $('#paneOverview', mainEl).hidden = state.lessonDetailTab !== 'overview';
+        $('#panePdf', mainEl).hidden = state.lessonDetailTab !== 'pdf';
+        $('#paneQa', mainEl).hidden = state.lessonDetailTab !== 'qa';
+      };
+    });
+    mainEl.querySelectorAll('.sidebar-tab').forEach(btn => {
+      btn.onclick = () => {
+        state.lessonSideTab = btn.dataset.stab;
+        mainEl.querySelectorAll('.sidebar-tab').forEach(b => b.classList.toggle('active', b === btn));
+        $('#sideNotesPane', mainEl).hidden = state.lessonSideTab !== 'notes';
+        $('#sidePlaylistPane', mainEl).hidden = state.lessonSideTab !== 'playlist';
+      };
+    });
+
+    const videoEl = $('#lessonVideo', mainEl);
+    let includeTs = vsrc.kind === 'video';
+    let currentSec = resumeInfo.pos || 0;
+    const tsToggleBtn = $('#btnNoteTsToggle', mainEl);
+    const liveTsLabel = $('#liveTsLabel', mainEl);
+    if (!includeTs && tsToggleBtn) tsToggleBtn.classList.add('off');
+    if (tsToggleBtn) tsToggleBtn.onclick = () => { includeTs = !includeTs; tsToggleBtn.classList.toggle('off', !includeTs); };
+
+    function seekVideoTo(sec) {
+      if (!videoEl) return;
+      const target = Math.max(0, Number(sec) || 0);
+      const applySeek = () => {
+        try { videoEl.currentTime = target; currentSec = Math.floor(target); if (liveTsLabel) liveTsLabel.textContent = '@ ' + formatTimestamp(currentSec); } catch (_) {}
+      };
+      if (videoEl.readyState >= 1) applySeek();
+      else videoEl.addEventListener('loadedmetadata', applySeek, { once: true });
+    }
+
+    if (videoEl) {
+      videoEl.playbackRate = state.playbackRate;
+      mainEl.querySelectorAll('.speed-pill').forEach(pill => {
+        pill.onclick = () => {
+          const sp = Number(pill.dataset.speed) || 1;
+          state.playbackRate = sp; videoEl.playbackRate = sp;
+          mainEl.querySelectorAll('.speed-pill').forEach(p => p.classList.toggle('active', p === pill));
+        };
+      });
+      if (shouldResume) {
+        const doResume = () => { if (videoEl.duration && resumeInfo.pos < videoEl.duration - 3) videoEl.currentTime = resumeInfo.pos; };
+        if (videoEl.readyState >= 1) doResume(); else videoEl.addEventListener('loadedmetadata', doResume, { once: true });
+      }
+      const restartBtn = $('#btnRestartVideo', mainEl);
+      if (restartBtn) {
+        restartBtn.onclick = () => {
+          videoEl.currentTime = 0; saveLocalResume(sys.id, 0, videoEl.duration || 0);
+          const slot = $('#resumeSlot', mainEl); if (slot) slot.innerHTML = '';
+          videoEl.play().catch(() => {});
+        };
+      }
+
+      let playingSince = null, accMs = 0, maxPct = pct;
+      const flushWatch = async (forceDone = false) => {
+        const now = Date.now();
+        if (playingSince) { accMs += Math.min(60000, now - playingSince); playingSince = videoEl.paused ? null : now; }
+        const pos = Math.floor(videoEl.currentTime || 0);
+        const dur = Math.floor(videoEl.duration || resumeInfo.dur || 0);
+        saveLocalResume(sys.id, pos, dur);
+        const curPct = dur > 0 ? Math.min(100, Math.round((pos / dur) * 100)) : maxPct;
+        maxPct = Math.max(maxPct, curPct, forceDone ? 100 : 0);
+        const delta = Math.floor(accMs); accMs = 0;
+        const pctEl = $('#lessonPctStat', mainEl); if (pctEl) pctEl.textContent = maxPct + '% үзсэн';
+        if (!delta && pos === 0 && !forceDone) return;
+        try {
+          if (state.learnerToken) {
+            await sb.rpc('learner_record_watch', {
+              p_token: state.learnerToken, p_system_id: sys.id, p_delta_ms: delta, p_watched_pct: maxPct,
+              p_last_position: pos, p_completed: forceDone || maxPct >= 85, p_position_seconds: pos, p_duration_seconds: dur
+            });
+          } else if (state.authUser && !state.isAdmin) {
+            await sb.rpc('record_training_watch', {
+              p_system_id: sys.id, p_delta_ms: delta, p_watched_pct: maxPct,
+              p_last_position: pos, p_completed: forceDone || maxPct >= 85, p_position_seconds: pos, p_duration_seconds: dur
+            });
+          }
+          const prev = state.activityMap[sys.id] || { system_id: sys.id, spent_ms: 0, watched_pct: 0 };
+          state.activityMap[sys.id] = {
+            ...prev, spent_ms: (Number(prev.spent_ms) || 0) + delta, watched_pct: Math.max(Number(prev.watched_pct) || 0, maxPct),
+            last_position: pos, last_position_seconds: pos, duration_seconds: Math.max(Number(prev.duration_seconds) || 0, dur),
+            completed: Boolean(prev.completed || forceDone || maxPct >= 85), updated_at: new Date().toISOString()
+          };
+        } catch (_) {}
+      };
+      videoEl.addEventListener('play', () => { playingSince = Date.now(); });
+      videoEl.addEventListener('pause', () => { flushWatch(false); });
+      videoEl.addEventListener('ended', () => { flushWatch(true); });
+      videoEl.addEventListener('timeupdate', () => {
+        const s = Math.floor(videoEl.currentTime || 0);
+        if (s !== currentSec) { currentSec = s; if (liveTsLabel) liveTsLabel.textContent = '@ ' + formatTimestamp(currentSec); }
+      });
+      const tickId = setInterval(() => { if (!videoEl.paused) flushWatch(false); }, 15000);
+      state.cleanups.push(() => { clearInterval(tickId); flushWatch(false); });
+
+      const onLessonKey = e => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.code === 'Space') { e.preventDefault(); if (videoEl.paused) videoEl.play().catch(() => {}); else videoEl.pause(); }
+        else if (e.key === 'j' || e.key === 'J') { e.preventDefault(); videoEl.currentTime = Math.max(0, (videoEl.currentTime || 0) - 10); }
+        else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); videoEl.currentTime = Math.min(videoEl.duration || Infinity, (videoEl.currentTime || 0) + 10); }
+        else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else if (videoEl.requestFullscreen) videoEl.requestFullscreen().catch(() => {});
+        }
+      };
+      document.addEventListener('keydown', onLessonKey);
+      state.cleanups.push(() => document.removeEventListener('keydown', onLessonKey));
+    }
+
+    const notesListEl = $('#notesList', mainEl);
+    const noteCountBadge = $('#noteCountBadge', mainEl);
+    function renderNotesList() {
+      const items = state.learnerNotes.filter(n => n.system_id === sys.id);
+      if (noteCountBadge) noteCountBadge.textContent = String(items.length);
+      if (!notesListEl) return;
+      if (!items.length) {
+        notesListEl.innerHTML = '<div class="sidebar-empty">Одоогоор тэмдэглэл алга. Видеоны чухал мөчийг дээр бичиж хадгалаарай.</div>';
+        return;
+      }
+      notesListEl.innerHTML = items.map(n => {
+        const hasTs = n.timestamp_seconds !== null && n.timestamp_seconds !== undefined && Number(n.timestamp_seconds) >= 0;
+        return '<div class="note-row" data-note-id="' + esc(n.id) + '"><div class="note-row-top">' +
+          (hasTs ? '<button type="button" class="note-ts-btn tnum" data-seek-sec="' + Number(n.timestamp_seconds) + '" title="Энэ секунд руу очих">' + ICO.playSm + ' ' + formatTimestamp(n.timestamp_seconds) + '</button>' : '<span class="note-date">Ерөнхий</span>') +
+          '<div style="display:flex;align-items:center;gap:6px"><span class="note-date tnum">' + esc(formatUbDateTime(n.created_at)) + '</span>' +
+          '<button type="button" class="note-del-btn" data-del-note="' + esc(n.id) + '" aria-label="Устгах">' + ICO.trash + '</button></div></div>' +
+          '<p class="note-body">' + esc(n.body) + '</p></div>';
+      }).join('');
+      notesListEl.querySelectorAll('[data-seek-sec]').forEach(btn => {
+        btn.onclick = () => {
+          const sec = Number(btn.dataset.seekSec) || 0;
+          seekVideoTo(sec);
+          const row = btn.closest('.note-row');
+          if (row) { row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 700); }
+          toast(formatTimestamp(sec) + ' руу шилжлээ', 'info');
+        };
+      });
+      notesListEl.querySelectorAll('[data-del-note]').forEach(btn => {
+        btn.onclick = async () => {
+          const noteId = btn.dataset.delNote;
+          const prevNotes = [...state.learnerNotes];
+          state.learnerNotes = state.learnerNotes.filter(x => x.id !== noteId);
+          renderNotesList();
+          try {
+            if (state.learnerToken) {
+              const { data, error } = await sb.rpc('learner_delete_note', { p_token: state.learnerToken, p_note_id: noteId });
+              if (error || !data || !data.ok) throw error || new Error('Устгаж чадсангүй');
+            } else {
+              const { error } = await sb.from('training_notes').delete().eq('id', noteId);
+              if (error) throw error;
+            }
+            toast('Тэмдэглэл устгалаа', 'info');
+          } catch (_) { state.learnerNotes = prevNotes; renderNotesList(); toast('Тэмдэглэл устгахад алдаа гарлаа', 'err'); }
+        };
+      });
+    }
+    renderNotesList();
+
+    const noteInput = $('#noteInput', mainEl);
+    const saveNoteBtn = $('#btnSaveNote', mainEl);
+    const submitNote = async () => {
+      const body = (noteInput.value || '').trim();
+      if (!body) { noteInput.focus(); return; }
+      const tsVal = includeTs ? Math.floor(videoEl ? (videoEl.currentTime || currentSec) : currentSec) : null;
+      const tempId = 'temp-' + Date.now();
+      const optimistic = { id: tempId, system_id: sys.id, body, timestamp_seconds: tsVal, created_at: new Date().toISOString() };
+      noteInput.value = '';
+      state.learnerNotes = [optimistic, ...state.learnerNotes];
+      renderNotesList();
+      try {
+        let saved = null;
+        if (state.learnerToken) {
+          const { data, error } = await sb.rpc('learner_add_note', { p_token: state.learnerToken, p_system_id: sys.id, p_body: body, p_timestamp_seconds: tsVal });
+          if (error || !data || !data.ok) throw error || new Error('Хадгалж чадсангүй');
+          saved = data.note;
+        } else if (state.authUser) {
+          const { data, error } = await sb.from('training_notes').insert({ user_id: state.authUser.id, system_id: sys.id, body, timestamp_seconds: tsVal }).select('*').single();
+          if (error) throw error;
+          saved = data;
+        } else { throw new Error('Нэвтэрсэн байх шаардлагатай'); }
+        state.learnerNotes = state.learnerNotes.map(n => n.id === tempId ? saved : n);
+        renderNotesList();
+        toast('Тэмдэглэл хадгалагдлаа', 'ok');
+      } catch (_) {
+        state.learnerNotes = state.learnerNotes.filter(n => n.id !== tempId);
+        noteInput.value = body; renderNotesList();
+        toast('Тэмдэглэл хадгалахад алдаа гарлаа', 'err');
+      }
+    };
+    if (saveNoteBtn) saveNoteBtn.onclick = submitNote;
+    if (noteInput) noteInput.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitNote(); } };
+
+    const askBtn = $('#btnAskSubmit', mainEl);
+    const qaInput = $('#qaInput', mainEl);
+    if (askBtn && qaInput) {
+      askBtn.onclick = async () => {
+        const qText = (qaInput.value || '').trim();
+        if (qText.length < 3) { toast('Асуултаа дор хаяж 3 тэмдэгтээр бичнэ үү', 'err'); qaInput.focus(); return; }
+        setBtnBusy(askBtn, true, 'Илгээж байна…');
+        try {
+          let inserted = null;
+          if (state.learnerToken) {
+            const { data, error } = await sb.rpc('learner_submit_question', { p_token: state.learnerToken, p_system_id: sys.id, p_question: qText });
+            if (error || !data || !data.ok) throw error || new Error('Асуулт илгээж чадсангүй');
+            inserted = data.question;
+          } else {
+            const name = state.isAdmin ? 'Админ' : (state.phoneSession ? state.phoneSession.name : 'Суралцагч');
+            const { data, error } = await sb.from('training_questions').insert({ system_id: sys.id, phone_masked: 'Имэйл', phone_hash: 'direct-' + Date.now(), asker_name: name, question: qText }).select('*').single();
+            if (error) throw error;
+            inserted = data;
+          }
+          qaInput.value = '';
+          state.questions = [inserted, ...state.questions];
+          const updated = state.questions.filter(q => q.system_id === sys.id);
+          const listEl = $('#qaList', mainEl); const cntEl = $('#qaCountBadge', mainEl);
+          if (listEl) listEl.innerHTML = renderQaItemsHtml(updated);
+          if (cntEl) cntEl.textContent = String(updated.length);
+          toast('Асуулт амжилттай илгээгдлээ', 'ok');
+        } catch (_) { toast('Асуулт илгээхэд алдаа гарлаа', 'err'); }
+        finally { setBtnBusy(askBtn, false); }
+      };
+    }
+  }
+
+  function renderQaItemsHtml(items) {
+    if (!items.length) return '<div class="empty-box" style="padding:28px 16px"><p style="margin:0">Одоогоор асуулт алга. Эхний асуултаа асуугаарай.</p></div>';
+    return items.map(q =>
+      '<div class="qa-item"><div class="qa-item-head"><span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span><span class="tnum">' + esc(formatUbDateTime(q.created_at)) + '</span></div>' +
+      '<p class="qa-body">' + esc(q.question) + '</p>' +
+      (q.admin_reply ? '<div class="qa-reply"><div class="qa-reply-head">ТЦҮЗГ Мэргэжилтний хариу · ' + esc(formatUbDateTime(q.replied_at)) + '</div><p class="qa-reply-body">' + esc(q.admin_reply) + '</p></div>' : '') +
       '</div>'
     ).join('');
   }
 
-  // ---------- Admin Panel ----------
-  function renderAdmin() {
-    document.body.classList.remove('is-gate');
+  function renderAdminGate() {
+    mainEl.innerHTML = '<div class="page-wrap" style="max-width:440px;padding-top:64px"><div class="empty-box"><h3>Удирдлагын хэсэг</h3><p>Энэ хэсэгт зөвхөн ТЦҮЗГ-ын ажилтан нэвтэрнэ.</p><button type="button" class="btn btn-primary" id="btnOpenAdmGate">Ажилтны эрхээр нэвтрэх</button></div></div>';
+    const b = $('#btnOpenAdmGate', mainEl);
+    if (b) b.onclick = openAdminLoginModal;
+  }
+
+  async function renderAdmin() {
     const unanswered = state.questions.filter(q => !q.admin_reply).length;
     mainEl.innerHTML =
-      '<div class="admin-head">' +
-        '<div class="k">Админ</div>' +
-        '<h1>Удирдлагын самбар</h1>' +
-      '</div>' +
-      '<div class="tabs admin-tabs">' +
-        '<button type="button" id="admTabSys" class="' + (state.adminTab === 'systems' ? 'on' : '') + '">Сургалтууд (' + state.systems.length + ')</button>' +
-        '<button type="button" id="admTabQ" class="' + (state.adminTab === 'questions' ? 'on' : '') + '">Асуулт, хариулт' + (unanswered ? ' (' + unanswered + ')' : '') + '</button>' +
-        '<button type="button" id="admTabRep" class="' + (state.adminTab === 'report' ? 'on' : '') + '">Сургалтын тайлан</button>' +
-      '</div>' +
-      '<div id="adminTabHost"></div>';
-
-    $('#admTabSys', mainEl).onclick = () => { state.adminTab = 'systems'; renderAdmin(); };
-    $('#admTabQ', mainEl).onclick = () => { state.adminTab = 'questions'; renderAdmin(); };
-    $('#admTabRep', mainEl).onclick = () => { state.adminTab = 'report'; renderAdmin(); };
-
+      '<div class="page-wrap">' +
+        '<div class="admin-head"><div><h1 class="catalog-title">Удирдлагын самбар</h1></div><button type="button" class="btn btn-primary btn-sm" id="btnAddLesson">' + ICO.plus + ' Шинэ хичээл нэмэх</button></div>' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card"><div class="kpi-label">Нийт хичээл</div><div class="kpi-val">' + state.systems.length + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Суралцагчид</div><div class="kpi-val" id="kpiLearners">—</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Нийт үзсэн хугацаа</div><div class="kpi-val" id="kpiWatch">—</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Хариулаагүй асуулт</div><div class="kpi-val">' + unanswered + '</div></div>' +
+        '</div>' +
+        '<div class="detail-tabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
+          '<button type="button" class="detail-tab' + (state.adminTab === 'systems' ? ' active' : '') + '" data-atab="systems">Хичээлүүд <span class="tab-badge tnum">' + state.systems.length + '</span></button>' +
+          '<button type="button" class="detail-tab' + (state.adminTab === 'report' ? ' active' : '') + '" data-atab="report">Суралцагчид ба явц</button>' +
+          '<button type="button" class="detail-tab' + (state.adminTab === 'questions' ? ' active' : '') + '" data-atab="questions">Асуултууд <span class="tab-badge tnum">' + unanswered + '</span></button>' +
+        '</div>' +
+        '<div id="adminTabHost"></div>' +
+      '</div>';
+    const addBtn = $('#btnAddLesson', mainEl);
+    if (addBtn) addBtn.onclick = () => openSystemModal(null);
+    mainEl.querySelectorAll('[data-atab]').forEach(btn => { btn.onclick = () => { state.adminTab = btn.dataset.atab; renderAdmin(); }; });
+    Promise.all([
+      sb.from('training_learners').select('user_id', { count: 'exact', head: true }),
+      sb.from('training_activity').select('spent_ms')
+    ]).then(([lr, ar]) => {
+      const kL = $('#kpiLearners', mainEl); const kW = $('#kpiWatch', mainEl);
+      if (kL && lr && !lr.error) kL.textContent = String(lr.count ?? 0);
+      if (kW && ar && !ar.error) { const sum = (ar.data || []).reduce((acc, r) => acc + (Number(r.spent_ms) || 0), 0); kW.textContent = formatShortMinutesMs(sum); }
+    }).catch(() => {});
     if (state.adminTab === 'systems') renderAdminSystems();
-    else if (state.adminTab === 'questions') renderAdminQuestions();
-    else renderAdminReport();
+    else if (state.adminTab === 'report') renderAdminReport();
+    else renderAdminQuestions();
   }
 
   function renderAdminSystems() {
     const host = $('#adminTabHost', mainEl);
-    let html =
-      '<div class="line" style="margin-bottom:18px">' +
-        '<p style="margin:0">Нийт <strong>' + state.systems.length + '</strong> хичээл бүртгэлтэй байна.</p>' +
-        '<button type="button" id="btnAddSys">+ Шинэ хичээл нэмэх</button>' +
-      '</div>';
-
     if (!state.systems.length) {
-      html +=
-        '<div class="box empty-box">' +
-          '<div class="k">Хичээл байхгүй</div>' +
-          '<h2>Шинэ видео хичээл нэмнэ үү</h2>' +
-          '<p>YouTube холбоос, MP4 холбоос эсвэл компьютерээсээ видео файл шууд хуулж нэмэх боломжтой.</p>' +
-          '<button type="button" id="btnAddSysEmpty">+ Шинэ хичээл нэмэх</button>' +
-        '</div>';
-    } else {
-      html +=
-        '<div class="scroll"><table>' +
-          '<tr><th>Дараалал</th><th>Хичээлийн нэр</th><th>Ангилал</th><th>Хугацаа</th><th>Төлөв</th><th>Үйлдэл</th></tr>' +
-          state.systems.map(s =>
-            '<tr>' +
-              '<td>' + esc(s.sort_order ?? 0) + '</td>' +
-              '<td class="td-wrap"><strong>' + esc(s.title) + '</strong>' + (s.guide_pdf_url ? ' <span class="pdf-pill pdf-pill-sm">PDF</span>' : '') + '<br><small>' + esc(s.slug) + '</small></td>' +
-              '<td><span class="cat-badge">' + esc(s.category || 'Ерөнхий') + '</span></td>' +
-              '<td>' + esc(s.duration || '—') + '</td>' +
-              '<td>' + (s.is_active !== false ? '<span class="badge-done">Идэвхтэй</span>' : '<span class="badge-pending">Нуусан</span>') + '</td>' +
-              '<td><div class="row-actions">' +
-                '<button type="button" class="alt btn-sm" data-view-sys="' + esc(s.slug) + '">Үзэх</button>' +
-                '<button type="button" class="alt btn-sm" data-edit-sys="' + esc(s.id) + '">Засах</button>' +
-                '<button type="button" class="btn-danger btn-sm" data-del-sys="' + esc(s.id) + '">Устгах</button>' +
-              '</div></td>' +
-            '</tr>'
-          ).join('') +
-        '</table></div>';
+      host.innerHTML = '<div class="empty-box"><h3>Хичээл бүртгэгдээгүй байна</h3><p>Эхний видео хичээлээ нэмж сургалтын сангаа бүрдүүлнэ үү.</p><button type="button" class="btn btn-primary" id="btnAddFirst">' + ICO.plus + ' Шинэ хичээл нэмэх</button></div>';
+      const b = $('#btnAddFirst', host); if (b) b.onclick = () => openSystemModal(null); return;
     }
-
-    host.innerHTML = html;
-
-    $('#btnAddSys', host).onclick = () => openSystemModal(null);
-    const emptyBtn = $('#btnAddSysEmpty', host);
-    if (emptyBtn) emptyBtn.onclick = () => openSystemModal(null);
-
-    host.querySelectorAll('[data-view-sys]').forEach(b => {
-      b.onclick = () => { location.hash = '#/system/' + encodeURIComponent(b.dataset.viewSys); };
-    });
-    host.querySelectorAll('[data-edit-sys]').forEach(b => {
-      b.onclick = () => {
-        const sys = state.systems.find(x => x.id === b.dataset.editSys);
-        if (sys) openSystemModal(sys);
-      };
-    });
-    host.querySelectorAll('[data-del-sys]').forEach(b => {
-      b.onclick = async () => {
-        const sys = state.systems.find(x => x.id === b.dataset.delSys);
-        if (!sys) return;
-        if (!confirm('«' + sys.title + '» хичээлийг устгах уу?')) return;
-        const { error } = await sb.from('training_systems').delete().eq('id', sys.id);
-        if (error) { toast(error.message, 'err'); return; }
-        await loadPortalData(true);
-        toast('Хичээл устгагдлаа', 'ok');
-        renderAdmin();
+    host.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Хичээл</th><th>Ангилал</th><th>Хугацаа</th><th>PDF</th><th>Төлөв</th><th style="text-align:right">Үйлдэл</th></tr></thead><tbody>' +
+      state.systems.map(s =>
+        '<tr><td><div class="tbl-lesson-cell"><div class="tbl-thumb">' + renderThumbHtml(s, { mini: true }) + '</div><div><div style="font-weight:600;color:var(--ink)">' + esc(s.title) + '</div><div style="font-size:12px;color:var(--ink-3)">/' + esc(s.slug) + '</div></div></div></td>' +
+        '<td><span class="badge badge-zinc">' + esc(s.category || 'Ерөнхий') + '</span></td>' +
+        '<td class="tnum">' + esc(s.duration || '—') + '</td>' +
+        '<td>' + (s.guide_pdf_url ? '<span class="badge badge-blue">PDF бий</span>' : '<span style="color:var(--ink-3)">—</span>') + '</td>' +
+        '<td>' + (s.is_active !== false ? '<span class="badge badge-green">Идэвхтэй</span>' : '<span class="badge badge-zinc">Нуусан</span>') + '</td>' +
+        '<td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-secondary btn-sm" data-edit="' + esc(s.id) + '">Засах</button> <button type="button" class="btn btn-danger btn-sm" data-del="' + esc(s.id) + '">Устгах</button></td></tr>'
+      ).join('') + '</tbody></table></div></div>';
+    host.querySelectorAll('[data-edit]').forEach(btn => { btn.onclick = () => { const s = state.systems.find(x => x.id === btn.dataset.edit); if (s) openSystemModal(s); }; });
+    host.querySelectorAll('[data-del]').forEach(btn => {
+      btn.onclick = async () => {
+        const s = state.systems.find(x => x.id === btn.dataset.del);
+        if (!s || !confirm('"' + s.title + '" хичээлийг устгах уу?')) return;
+        const { error } = await sb.from('training_systems').delete().eq('id', s.id);
+        if (error) { toast('Устгахад алдаа гарлаа', 'err'); return; }
+        state.systems = state.systems.filter(x => x.id !== s.id);
+        toast('Хичээл устгагдлаа', 'info'); renderAdmin();
       };
     });
   }
 
-  function renderAdminQuestions() {
-    const host = $('#adminTabHost', mainEl);
-    const filtered = state.questions.filter(q => {
-      if (state.adminQFilter === 'unanswered' && q.admin_reply) return false;
-      if (state.adminQFilter === 'answered' && !q.admin_reply) return false;
-      if (state.adminQSystem !== 'all' && q.system_id !== state.adminQSystem) return false;
-      return true;
-    });
-
-    const sysMap = Object.fromEntries(state.systems.map(s => [s.id, s.title]));
-
-    host.innerHTML =
-      '<div class="line" style="margin-bottom:18px">' +
-        '<div class="filter-pills" style="margin:0">' +
-          [['all', 'Бүгд'], ['unanswered', 'Хариулаагүй'], ['answered', 'Хариулсан']].map(([k, lbl]) =>
-            '<button type="button" class="pill-btn ' + (state.adminQFilter === k ? 'on' : '') + '" data-qf="' + k + '">' + lbl + '</button>'
-          ).join('') +
-        '</div>' +
-        '<select id="admQSys" aria-label="Хичээлээр шүүх">' +
-          '<option value="all">Бүх хичээл</option>' +
-          state.systems.map(s =>
-            '<option value="' + esc(s.id) + '"' + (state.adminQSystem === s.id ? ' selected' : '') + '>' + esc(s.title) + '</option>'
-          ).join('') +
-        '</select>' +
-      '</div>' +
-      (filtered.length
-        ? filtered.map(q =>
-            '<div class="box admin-q-card">' +
-              '<div class="qa-meta">' +
-                '<div><strong>' + esc(q.asker_name || 'Суралцагч') + '</strong> · <small>' + esc(sysMap[q.system_id] || 'Хичээл') + '</small></div>' +
-                '<div class="row-actions">' +
-                  '<small>' + esc(formatUbDateTime(q.created_at)) + '</small>' +
-                  (q.admin_reply ? '<span class="badge-done">Хариулсан</span>' : '<span class="badge-pending">Хүлээгдэж буй</span>') +
-                  '<button type="button" class="btn-danger btn-sm" data-delq="' + esc(q.id) + '">Устгах</button>' +
-                '</div>' +
-              '</div>' +
-              '<p class="qa-text">' + esc(q.question) + '</p>' +
-              '<div class="admin-q-reply-form">' +
-                '<textarea data-reply-for="' + esc(q.id) + '" placeholder="Албан ёсны хариултаа бичнэ үү…">' + esc(q.admin_reply || '') + '</textarea>' +
-                '<button type="button" data-save-reply="' + esc(q.id) + '">Хариулт хадгалах</button>' +
-              '</div>' +
-            '</div>'
-          ).join('')
-        : '<div class="box empty-box"><div class="k">Асуулт, хариулт</div><h2>Асуулт олдсонгүй</h2><p>Энэ шүүлтүүрт тохирох асуулт одоогоор алга байна.</p></div>');
-
-    host.querySelectorAll('[data-qf]').forEach(btn => {
-      btn.onclick = () => { state.adminQFilter = btn.dataset.qf; renderAdminQuestions(); };
-    });
-    const sel = $('#admQSys', host);
-    if (sel) sel.onchange = () => { state.adminQSystem = sel.value; renderAdminQuestions(); };
-
-    host.querySelectorAll('[data-save-reply]').forEach(btn => {
-      btn.onclick = async () => {
-        const qid = btn.dataset.saveReply;
-        const ta = host.querySelector('[data-reply-for="' + qid + '"]');
-        const reply = (ta ? ta.value : '').trim();
-        if (!reply) { toast('Хариулт бичнэ үү', 'err'); return; }
-        btn.disabled = true;
-        btn.textContent = 'Хадгалж байна…';
-        const { error } = await sb.from('training_questions').update({
-          admin_reply: reply,
-          replied_at: new Date().toISOString()
-        }).eq('id', qid);
-        if (error) {
-          toast(error.message, 'err');
-          btn.disabled = false;
-          btn.textContent = 'Хариулт хадгалах';
-          return;
-        }
-        await loadPortalData(true);
-        toast('Хариулт хадгалагдлаа', 'ok');
-        renderAdmin();
-      };
-    });
-
-    host.querySelectorAll('[data-delq]').forEach(btn => {
-      btn.onclick = async () => {
-        if (!confirm('Энэ асуултыг устгах уу?')) return;
-        const { error } = await sb.from('training_questions').delete().eq('id', btn.dataset.delq);
-        if (error) { toast(error.message, 'err'); return; }
-        await loadPortalData(true);
-        toast('Асуулт устгагдлаа', 'ok');
-        renderAdmin();
-      };
-    });
-  }
-
-  // ---------- Admin Training Report + CSV ----------
   function renderAdminReport() {
     const host = $('#adminTabHost', mainEl);
-    const myVersion = state.routeVersion;
-
+    const myVer = state.routeVersion;
     host.innerHTML =
-      '<div class="report-presets">' +
-        [['7d', 'Сүүлийн 7 хоног'], ['30d', 'Сүүлийн 30 хоног'], ['all', 'Бүх хугацаа']].map(([k, lbl]) =>
-          '<button type="button" class="pill-btn ' + (state.reportPreset === k ? 'on' : '') + '" data-preset="' + k + '">' + lbl + '</button>'
-        ).join('') +
-      '</div>' +
-      '<div class="report-controls">' +
-        '<label>Эхлэх огноо<input type="date" id="repFrom" value="' + esc(state.reportFrom) + '"></label>' +
-        '<label>Дуусах огноо<input type="date" id="repUntil" value="' + esc(state.reportUntil) + '"></label>' +
-        '<button type="button" id="btnRepFilter">Шүүх</button>' +
-        '<button type="button" class="alt" id="btnRepCsv" disabled>CSV татах</button>' +
-      '</div>' +
-      '<small>Улаанбаатарын цагаар (UTC+8) тооцно. Бүртгэлийн тоог сонгосон хугацааны эцсээр харуулна.</small>' +
-      '<div id="repResult" style="margin-top:18px"><small>Тайлан бэлтгэж байна…</small></div>';
-
-    const fromEl = $('#repFrom', host);
-    const untilEl = $('#repUntil', host);
-    const csvBtn = $('#btnRepCsv', host);
-    const resultEl = $('#repResult', host);
-
+      '<div class="toolbar-row"><div class="toolbar-group">' +
+        [['7d', '7 хоног'], ['30d', '30 хоног'], ['all', 'Бүх хугацаа']].map(([k, lbl]) => '<button type="button" class="cat-pill' + (state.reportPreset === k ? ' active' : '') + '" data-preset="' + k + '">' + lbl + '</button>').join('') +
+        '<input type="date" class="input" id="repFrom" style="width:142px;height:32px" value="' + esc(state.reportFrom) + '">' +
+        '<input type="date" class="input" id="repUntil" style="width:142px;height:32px" value="' + esc(state.reportUntil) + '">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="btnRepFilter">Шүүх</button>' +
+      '</div><div class="toolbar-group">' +
+        '<input type="search" class="input" id="repSearch" style="width:200px;height:32px" placeholder="Нэр, имэйл хайх…" value="' + esc(state.reportSearch) + '">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btnRepCsv" disabled>' + ICO.download + ' CSV татах</button>' +
+      '</div></div><div id="repResult"><div class="empty-box" style="padding:28px"><p style="margin:0">Тайлан бэлтгэж байна…</p></div></div>';
+    const fromEl = $('#repFrom', host), untilEl = $('#repUntil', host), searchEl = $('#repSearch', host), csvBtn = $('#btnRepCsv', host), resultEl = $('#repResult', host);
+    let lastRows = [];
+    const drawTable = () => {
+      const q = (searchEl.value || '').trim().toLowerCase(); state.reportSearch = searchEl.value || '';
+      const rows = lastRows.filter(r => !q || (r.name + ' ' + r.email + ' ' + r.phone).toLowerCase().includes(q));
+      if (!rows.length) { resultEl.innerHTML = '<div class="empty-box" style="padding:28px"><p style="margin:0">Суралцагчийн мэдээлэл олдсонгүй.</p></div>'; return; }
+      resultEl.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Нэр</th><th>Имэйл</th><th>Утас</th><th>Дуусгасан</th><th>Нийт үзсэн</th><th>Сүүлд орсон</th></tr></thead><tbody>' +
+        rows.map(r => '<tr><td style="font-weight:500">' + esc(r.name) + '</td><td>' + esc(r.email) + '</td><td class="tnum">' + esc(r.phone || '—') + '</td><td class="tnum"><span class="badge ' + (r.doneCount > 0 ? 'badge-green' : 'badge-zinc') + '">' + r.doneCount + '/' + state.systems.length + '</span></td><td class="tnum">' + esc(formatCompactDurationMs(r.spentMs)) + '</td><td class="tnum" style="color:var(--ink-3)">' + esc(formatUbDateTime(r.lastLogin)) + '</td></tr>').join('') +
+        '</tbody></table></div></div>';
+    };
+    const loadReport = async () => {
+      const fromDay = fromEl.value || '', untilDay = untilEl.value || '';
+      state.reportFrom = fromDay; state.reportUntil = untilDay; csvBtn.disabled = true;
+      try {
+        const dq = sb.from('training_daily_watch').select('user_id, system_id, watch_day, spent_ms');
+        if (fromDay) dq.gte('watch_day', fromDay); if (untilDay) dq.lte('watch_day', untilDay);
+        const [lr, ar, dr] = await Promise.all([sb.from('training_learners').select('*').order('last_login_at', { ascending: false }), sb.from('training_activity').select('*'), dq]);
+        if (myVer !== state.routeVersion || !resultEl.isConnected) return;
+        const spentByUser = new Map(), doneByUser = new Map(), totalActSpent = new Map();
+        for (const d of (dr.data || [])) spentByUser.set(d.user_id, (spentByUser.get(d.user_id) || 0) + (Number(d.spent_ms) || 0));
+        for (const a of (ar.data || [])) { if (isLessonCompleted(a)) doneByUser.set(a.user_id, (doneByUser.get(a.user_id) || 0) + 1); totalActSpent.set(a.user_id, (totalActSpent.get(a.user_id) || 0) + (Number(a.spent_ms) || 0)); }
+        lastRows = (lr.data || []).map(l => ({ name: l.full_name || 'Суралцагч', email: l.email || '', phone: l.phone || '', doneCount: doneByUser.get(l.user_id) || 0, spentMs: (fromDay || untilDay) ? (spentByUser.get(l.user_id) || 0) : (totalActSpent.get(l.user_id) || 0), lastLogin: l.last_login_at || l.created_at }));
+        csvBtn.disabled = lastRows.length === 0; drawTable();
+      } catch (e) { resultEl.innerHTML = '<div class="alert-err">' + esc(e.message || 'Тайлан ачаалж чадсангүй') + '</div>'; }
+    };
     host.querySelectorAll('[data-preset]').forEach(btn => {
       btn.onclick = () => {
-        const p = btn.dataset.preset;
-        state.reportPreset = p;
+        const p = btn.dataset.preset; state.reportPreset = p;
         if (p === '7d') { state.reportFrom = ubDateStr(-6); state.reportUntil = ubDateStr(0); }
         else if (p === '30d') { state.reportFrom = ubDateStr(-29); state.reportUntil = ubDateStr(0); }
         else { state.reportFrom = ''; state.reportUntil = ''; }
-        fromEl.value = state.reportFrom;
-        untilEl.value = state.reportUntil;
-        host.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', b === btn));
+        fromEl.value = state.reportFrom; untilEl.value = state.reportUntil;
+        host.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
         loadReport();
       };
     });
-
-    const loadReport = async () => {
-      const fromDay = fromEl.value || '';
-      const untilDay = untilEl.value || '';
-      state.reportFrom = fromDay;
-      state.reportUntil = untilDay;
-      if (fromDay && untilDay && fromDay > untilDay) {
-        resultEl.innerHTML = '<div class="msg-err">Огнооны дарааллыг шалгана уу (эхлэх огноо дуусах огнооноос өмнө байх ёстой).</div>';
-        csvBtn.disabled = true;
-        return;
-      }
-
-      csvBtn.disabled = true;
-      resultEl.innerHTML = '<small>Тайлан бэлтгэж байна…</small>';
-
-      try {
-        const dailyQuery = sb.from('training_daily_watch').select('user_id, system_id, watch_day, spent_ms');
-        if (fromDay) dailyQuery.gte('watch_day', fromDay);
-        if (untilDay) dailyQuery.lte('watch_day', untilDay);
-
-        const [learnersRes, actRes, dailyRes] = await Promise.all([
-          sb.from('training_learners').select('*').order('created_at', { ascending: false }),
-          sb.from('training_activity').select('*'),
-          dailyQuery
-        ]);
-
-        if (myVersion !== state.routeVersion || !resultEl.isConnected) return;
-        if (learnersRes.error) throw learnersRes.error;
-        if (actRes.error) throw actRes.error;
-        if (dailyRes.error) throw dailyRes.error;
-
-        const learners = learnersRes.data || [];
-        const activities = actRes.data || [];
-        const dailies = dailyRes.data || [];
-        const sysMap = Object.fromEntries(state.systems.map(s => [s.id, s.title]));
-
-        const rangeSpent = new Map();
-        for (const d of dailies) {
-          const key = d.user_id + '|' + d.system_id;
-          rangeSpent.set(key, (rangeSpent.get(key) || 0) + (Number(d.spent_ms) || 0));
-        }
-
-        const fromUtcMs = fromDay ? (Date.parse(fromDay + 'T00:00:00Z') - 8 * 3600 * 1000) : 0;
-        const untilUtcMs = untilDay ? (Date.parse(untilDay + 'T23:59:59.999Z') - 8 * 3600 * 1000) : Number.MAX_SAFE_INTEGER;
-
-        const eligibleLearners = learners.filter(l => {
-          const c = l.created_at ? Date.parse(l.created_at) : 0;
-          return c <= untilUtcMs;
-        });
-
-        const newLearnersCount = eligibleLearners.filter(l => {
-          const c = l.created_at ? Date.parse(l.created_at) : 0;
-          return c >= fromUtcMs && c <= untilUtcMs;
-        }).length;
-
-        const actByUser = new Map();
-        for (const a of activities) {
-          if (!actByUser.has(a.user_id)) actByUser.set(a.user_id, []);
-          actByUser.get(a.user_id).push(a);
-        }
-
-        const rows = [];
-        for (const l of eligibleLearners) {
-          const uActs = actByUser.get(l.user_id) || [];
-          if (!uActs.length) {
-            rows.push({
-              user_id: l.user_id,
-              name: l.full_name || '—',
-              phone: l.phone || '—',
-              email: l.email || '—',
-              created_at: l.created_at,
-              last_login_at: l.last_login_at,
-              system_id: null,
-              lesson: '—',
-              spent_ms: 0,
-              watched_pct: 0,
-              updated_at: null,
-              completed_at: null
-            });
-          } else {
-            for (const a of uActs) {
-              const key = l.user_id + '|' + a.system_id;
-              const spent = (fromDay || untilDay) ? (rangeSpent.get(key) || 0) : (Number(a.spent_ms) || 0);
-              rows.push({
-                user_id: l.user_id,
-                name: l.full_name || '—',
-                phone: l.phone || '—',
-                email: l.email || '—',
-                created_at: l.created_at,
-                last_login_at: l.last_login_at,
-                system_id: a.system_id,
-                lesson: sysMap[a.system_id] || 'Устсан хичээл',
-                spent_ms: spent,
-                watched_pct: Number(a.watched_pct) || 0,
-                updated_at: a.updated_at,
-                completed_at: a.completed_at
-              });
-            }
-          }
-        }
-
-        const watchedUsers = new Set(rows.filter(r => r.spent_ms > 0).map(r => r.user_id)).size;
-        const totalSpent = rows.reduce((s, r) => s + (r.spent_ms || 0), 0);
-        const watchedLessonTypes = new Set(rows.filter(r => r.spent_ms > 0 && r.system_id).map(r => r.system_id)).size;
-        const completedCount = rows.filter(r => {
-          if (!r.completed_at) return false;
-          const t = Date.parse(r.completed_at);
-          return t >= fromUtcMs && t <= untilUtcMs;
-        }).length;
-
-        const kpis = [
-          ['Нийт бүртгэл', eligibleLearners.length],
-          ['Шинэ бүртгэл', newLearnersCount],
-          ['Хичээл үзсэн хүн', watchedUsers],
-          ['Нийт үзсэн хугацаа', formatDurationMs(totalSpent)],
-          ['Үзсэн хичээлийн төрөл', watchedLessonTypes],
-          ['Дуусгасан хичээл', completedCount]
-        ];
-
-        const headers = ['Нэр', 'Утас', 'Имэйл', 'Бүртгүүлсэн', 'Сүүлд нэвтэрсэн', 'Хичээл', 'Үзсэн хугацаа', 'Хувь', 'Сүүлд үзсэн', 'Дуусгасан огноо'];
-        const csvTable = [
-          headers,
-          ...rows.map(r => [
-            r.name,
-            r.phone,
-            r.email,
-            formatUbDateTime(r.created_at),
-            formatUbDateTime(r.last_login_at),
-            r.lesson,
-            formatDurationMs(r.spent_ms),
-            r.system_id ? (r.watched_pct + '%') : '—',
-            formatUbDateTime(r.updated_at),
-            formatUbDateTime(r.completed_at)
-          ])
-        ];
-
-        resultEl.innerHTML =
-          '<div class="kpi-grid">' +
-            kpis.map(([k, v]) => '<div class="box"><small>' + esc(k) + '</small><h2>' + esc(v) + '</h2></div>').join('') +
-          '</div>' +
-          (rows.length
-            ? '<div class="scroll"><table>' +
-                '<tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
-                rows.map(r =>
-                  '<tr>' +
-                    '<td><strong>' + esc(r.name) + '</strong></td>' +
-                    '<td>' + esc(r.phone) + '</td>' +
-                    '<td>' + esc(r.email) + '</td>' +
-                    '<td>' + esc(formatUbDateTime(r.created_at)) + '</td>' +
-                    '<td>' + esc(formatUbDateTime(r.last_login_at)) + '</td>' +
-                    '<td>' + esc(r.lesson) + '</td>' +
-                    '<td>' + esc(formatDurationMs(r.spent_ms)) + '</td>' +
-                    '<td>' + (r.system_id ? esc(r.watched_pct + '%') : '—') + '</td>' +
-                    '<td>' + esc(formatUbDateTime(r.updated_at)) + '</td>' +
-                    '<td>' + esc(formatUbDateTime(r.completed_at)) + '</td>' +
-                  '</tr>'
-                ).join('') +
-              '</table></div>'
-            : '<div class="box empty-box"><div class="k">Тайлан</div><h2>Одоогоор бүртгэл алга байна</h2><p>Суралцагчид нэвтэрч хичээл үзэж эхлэхэд дэлгэрэнгүй тайлан энд харагдана.</p></div>');
-
-        csvBtn.disabled = false;
-        csvBtn.onclick = () => {
-          const csvBody = '\ufeff' + csvTable.map(row =>
-            row.map(cell => '"' + String(cell ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"').join(',')
-          ).join('\r\n');
-          const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.download = 'surgalt-tailan-' + ubDateStr(0) + '.csv';
-          a.href = url;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2000);
-          toast('CSV тайлан татагдлаа', 'ok');
-        };
-      } catch (e) {
-        resultEl.innerHTML = '<div class="msg-err">' + esc(e.message || 'Тайлан ачаалахад алдаа гарлаа') + '</div>';
-      }
-    };
-
-    $('#btnRepFilter', host).onclick = async () => {
-      const btn = $('#btnRepFilter', host);
-      state.reportPreset = 'custom';
-      host.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('on'));
-      setBtnBusy(btn, true, 'Шүүж байна...');
-      setTopLoading(true);
-      try { await loadReport(); }
-      finally { setBtnBusy(btn, false); setTopLoading(false); }
+    $('#btnRepFilter', host).onclick = loadReport;
+    searchEl.oninput = drawTable;
+    csvBtn.onclick = () => {
+      const header = ['Нэр', 'Имэйл', 'Утас', 'Дуусгасан хичээл', 'Үзсэн хугацаа (сек)', 'Сүүлд орсон'];
+      const lines = [header, ...lastRows.map(r => [r.name, r.email, r.phone, r.doneCount, Math.floor(r.spentMs / 1000), formatUbDateTime(r.lastLogin)])]
+        .map(cols => cols.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'surgalt-report-' + ubDateStr(0) + '.csv'; a.click(); URL.revokeObjectURL(url);
     };
     loadReport();
   }
 
-  // ---------- Modals ----------
-  let modalCleanup = null;
-
-  function openModal(html, onClose) {
-    modalCleanup = onClose || null;
-    modalRoot.innerHTML = html;
-    modalRoot.hidden = false;
-    document.body.style.overflow = 'hidden';
-    modalRoot.onclick = e => {
-      if (e.target === modalRoot || e.target.closest('[data-close]')) closeModal();
-    };
+  function renderAdminQuestions() {
+    const host = $('#adminTabHost', mainEl);
+    const sysMap = Object.fromEntries(state.systems.map(s => [s.id, s.title]));
+    const items = state.questions.filter(q => state.adminQFilter === 'unanswered' ? !q.admin_reply : (state.adminQFilter === 'answered' ? Boolean(q.admin_reply) : true));
+    host.innerHTML = '<div class="toolbar-row"><div class="toolbar-group">' +
+      [['all', 'Бүгд'], ['unanswered', 'Хариулаагүй'], ['answered', 'Хариулсан']].map(([k, lbl]) => '<button type="button" class="cat-pill' + (state.adminQFilter === k ? ' active' : '') + '" data-qf="' + k + '">' + lbl + '</button>').join('') +
+      '</div></div>' +
+      (items.length
+        ? '<div class="qa-list">' + items.map(q => '<div class="qa-item"><div class="qa-item-head"><div><span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span> · <span class="badge badge-zinc">' + esc(sysMap[q.system_id] || 'Хичээл') + '</span></div><span class="tnum">' + esc(formatUbDateTime(q.created_at)) + '</span></div><p class="qa-body">' + esc(q.question) + '</p><div style="margin-top:10px;display:flex;gap:8px;align-items:flex-start"><textarea class="textarea" rows="2" data-reply-input="' + esc(q.id) + '" placeholder="Хариулт бичих…">' + esc(q.admin_reply || '') + '</textarea><button type="button" class="btn btn-primary btn-sm" data-reply-save="' + esc(q.id) + '">Хадгалах</button></div></div>').join('') + '</div>'
+        : '<div class="empty-box" style="padding:28px"><p style="margin:0">Энэ шүүлтүүрт асуулт алга.</p></div>');
+    host.querySelectorAll('[data-qf]').forEach(btn => { btn.onclick = () => { state.adminQFilter = btn.dataset.qf; renderAdminQuestions(); }; });
+    host.querySelectorAll('[data-reply-save]').forEach(btn => {
+      btn.onclick = async () => {
+        const qid = btn.dataset.replySave; const inp = host.querySelector('[data-reply-input="' + qid + '"]');
+        const txt = (inp ? inp.value : '').trim(); setBtnBusy(btn, true, 'Хадгалж…');
+        const { error } = await sb.from('training_questions').update({ admin_reply: txt || null, replied_at: txt ? new Date().toISOString() : null }).eq('id', qid);
+        setBtnBusy(btn, false);
+        if (error) { toast('Хадгалахад алдаа гарлаа', 'err'); return; }
+        const target = state.questions.find(x => x.id === qid);
+        if (target) { target.admin_reply = txt || null; target.replied_at = txt ? new Date().toISOString() : null; }
+        toast('Хариулт хадгалагдлаа', 'ok'); renderAdmin();
+      };
+    });
   }
 
+  function openModal(html, onClose) {
+    state.modalOnClose = onClose || null;
+    modalRoot.innerHTML = html; modalRoot.hidden = false;
+    modalRoot.onclick = e => { if (e.target === modalRoot) closeModal(); };
+    modalRoot.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeModal; });
+  }
   function closeModal() {
-    if (modalCleanup) {
-      const fn = modalCleanup;
-      modalCleanup = null;
-      try { fn(); } catch (_) {}
-    }
-    modalRoot.hidden = true;
-    modalRoot.innerHTML = '';
-    document.body.style.overflow = '';
+    modalRoot.hidden = true; modalRoot.innerHTML = '';
+    if (state.modalOnClose) { const fn = state.modalOnClose; state.modalOnClose = null; try { fn(); } catch (_) {} }
   }
 
   function openAdminLoginModal() {
     openModal(
-      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admModTitle">' +
-        '<div class="modal-head">' +
-          '<h2 id="admModTitle">Админ нэвтрэх</h2>' +
-          '<button type="button" class="modal-close" data-close aria-label="Хаах">×</button>' +
-        '</div>' +
-        '<form id="admLoginForm">' +
-          '<label class="field-label">Нэвтрэх нэр эсвэл имэйл' +
-            '<input id="admEmail" type="text" autocomplete="username" placeholder="Жишээ: team" required>' +
-          '</label>' +
-          '<label class="field-label">Нууц үг' +
-            '<input id="admPass" type="password" autocomplete="current-password" required>' +
-          '</label>' +
-          '<div id="admLoginErr" class="msg-err" role="alert"></div>' +
-          '<div class="modal-actions">' +
-            '<button type="button" class="alt" data-close>Болих</button>' +
-            '<button type="submit" id="btnAdmSubmit">Нэвтрэх</button>' +
-          '</div>' +
-        '</form>' +
-      '</div>'
+      '<div class="modal-card sm" role="dialog" aria-modal="true" aria-labelledby="admModTitle"><div class="modal-head"><h2 id="admModTitle">Ажилтны нэвтрэх</h2><button type="button" class="modal-close" data-close aria-label="Хаах">×</button></div>' +
+      '<form id="admLoginForm"><div class="modal-body"><div id="admLoginErr" class="alert-err" hidden></div>' +
+      '<div class="field"><label class="field-label" for="admEmail">Нэвтрэх нэр эсвэл имэйл</label><input id="admEmail" type="text" class="input" autocomplete="username" placeholder="team" required></div>' +
+      '<div class="field" style="margin-bottom:0"><label class="field-label" for="admPass">Нууц үг</label><input id="admPass" type="password" class="input" autocomplete="current-password" required></div></div>' +
+      '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Болих</button><button type="submit" class="btn btn-primary" id="btnAdmSubmit">Нэвтрэх</button></div></form></div>'
     );
-
-    const emailEl = $('#admEmail', modalRoot);
-    if (emailEl) emailEl.focus();
-
+    const emailEl = $('#admEmail', modalRoot); if (emailEl) emailEl.focus();
     $('#admLoginForm', modalRoot).onsubmit = async e => {
       e.preventDefault();
-      const rawUser = $('#admEmail', modalRoot).value.trim();
-      const password = $('#admPass', modalRoot).value;
-      const errEl = $('#admLoginErr', modalRoot);
-      const btn = $('#btnAdmSubmit', modalRoot);
-      errEl.textContent = '';
-
+      const rawUser = $('#admEmail', modalRoot).value.trim(); const password = $('#admPass', modalRoot).value;
+      const errEl = $('#admLoginErr', modalRoot); const btn = $('#btnAdmSubmit', modalRoot); errEl.hidden = true;
       const domain = CFG.loginDomain || 'file-portal.local';
       const email = rawUser.includes('@') ? rawUser : (rawUser + '@' + domain);
-      setBtnBusy(btn, true, 'Шалгаж байна...');
-
+      setBtnBusy(btn, true, 'Шалгаж байна…');
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error || !data || !data.user) {
-        errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.';
-        setBtnBusy(btn, false);
-        return;
-      }
-      if (!isStaffUser(data.user)) {
-        await sb.auth.signOut();
-        errEl.textContent = 'Энэ бүртгэл админ эрхгүй байна.';
-        setBtnBusy(btn, false);
-        return;
-      }
-
-      state.authUser = data.user;
-      state.adminUser = data.user;
-      state.isAdmin = true;
-      await loadPortalData(true);
-      closeModal();
-      toast('Админ эрхээр амжилттай нэвтэрлээ', 'ok');
-      location.hash = '#/admin';
-      renderRoute();
+      if (error || !data || !data.user) { errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.'; errEl.hidden = false; setBtnBusy(btn, false); return; }
+      if (!isStaffUser(data.user)) { await sb.auth.signOut(); errEl.textContent = 'Энэ бүртгэл ажилтны эрхгүй байна.'; errEl.hidden = false; setBtnBusy(btn, false); return; }
+      state.authUser = data.user; state.adminUser = data.user; state.isAdmin = true;
+      closeModal(); state.loadedData = false; location.hash = '#/admin';
+      toast('Удирдлагын хэсэгт нэвтэрлээ', 'ok'); renderRoute();
     };
+  }
+
+  function captureVideoFrameBlob(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.src = url;
+      const cleanup = () => URL.revokeObjectURL(url);
+      v.onloadeddata = () => { v.currentTime = Math.min(2, (v.duration || 4) * 0.2); };
+      v.onseeked = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+          c.getContext('2d').drawImage(v, 0, 0, 640, 360);
+          c.toBlob(blob => { cleanup(); if (blob) resolve(blob); else reject(new Error('Зураг үүсгэж чадсангүй')); }, 'image/jpeg', 0.84);
+        } catch (err) { cleanup(); reject(err); }
+      };
+      v.onerror = () => { cleanup(); reject(new Error('Видео уншиж чадсангүй')); };
+    });
   }
 
   function openSystemModal(existing) {
     const isEdit = Boolean(existing);
     const stepsText = existing && Array.isArray(existing.steps) ? existing.steps.join('\n') : '';
-    const initialUrl = existing ? (existing.video_url || '') : '';
-    const startUpload = isStoredVideoUrl(initialUrl);
-
-    const vidUI = {
-      mode: startUpload ? 'upload' : 'url',
-      uploading: false,
-      sessionUploads: []
-    };
-
-    const cleanupOrphans = async (savedVideoUrl, savedPdfUrl) => {
-      const keep = [savedVideoUrl, savedPdfUrl].filter(Boolean);
-      const unused = vidUI.sessionUploads.filter(p => !keep.some(u => u.endsWith('/' + p) || u.includes('/' + p)));
-      if (!unused.length) return;
-      try { await sb.storage.from(VIDEO_BUCKET).remove(unused); } catch (_) {}
-    };
-
+    const cats = Array.from(new Set([...CATEGORY_PRESETS, ...state.systems.map(x => x.category).filter(Boolean)]));
     openModal(
-      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="sysModTitle">' +
-        '<div class="modal-head">' +
-          '<h2 id="sysModTitle">' + (isEdit ? 'Хичээл засах' : 'Шинэ хичээл нэмэх') + '</h2>' +
-          '<button type="button" class="modal-close" data-close aria-label="Хаах">×</button>' +
-        '</div>' +
-        '<form id="sysForm">' +
-          '<label class="field-label">Хичээлийн нэр <span class="req">*</span>' +
-            '<input id="sysTitle" type="text" required value="' + esc(existing ? existing.title : '') + '" placeholder="Жнь: E-Mongolia — Лавлагаа авах">' +
-          '</label>' +
-          '<div class="form-grid-2">' +
-            '<label class="field-label">Ангилал' +
-              '<input id="sysCat" type="text" list="sysCatList" value="' + esc(existing ? (existing.category || 'Ерөнхий') : 'Ерөнхий') + '" placeholder="Жнь: E-Mongolia">' +
-              '<datalist id="sysCatList">' +
-                Array.from(new Set([...CATEGORY_PRESETS, ...state.systems.map(x => x.category).filter(Boolean)])).map(c =>
-                  '<option value="' + esc(c) + '"></option>'
-                ).join('') +
-              '</datalist>' +
-            '</label>' +
-            '<label class="field-label">Хугацаа' +
-              '<input id="sysDur" type="text" value="' + esc(existing ? (existing.duration || '') : '') + '" placeholder="Жнь: 03:45">' +
-            '</label>' +
-          '</div>' +
-          '<div class="form-grid-2">' +
-            '<label class="field-label">Дараалал' +
-              '<input id="sysOrder" type="number" value="' + esc(existing ? (existing.sort_order ?? 0) : (state.systems.length + 1)) + '">' +
-            '</label>' +
-            '<label class="field-label">Төлөв' +
-              '<select id="sysActive">' +
-                '<option value="true"' + (!existing || existing.is_active !== false ? ' selected' : '') + '>Идэвхтэй</option>' +
-                '<option value="false"' + (existing && existing.is_active === false ? ' selected' : '') + '>Нуусан</option>' +
-              '</select>' +
-            '</label>' +
-          '</div>' +
-          '<label class="field-label">Товч тайлбар' +
-            '<textarea id="sysDesc" rows="2" placeholder="Энэ видео хичээлээр юу сурах вэ?">' + esc(existing ? (existing.description || '') : '') + '</textarea>' +
-          '</label>' +
-          '<label class="field-label">Алхам бүрээр (мөр бүрт нэг алхам)' +
-            '<textarea id="sysSteps" rows="3" placeholder="1-р алхам&#10;2-р алхам">' + esc(stepsText) + '</textarea>' +
-          '</label>' +
-          '<div style="margin:16px 0">' +
-            '<strong style="display:block;font-size:14px;margin-bottom:8px">Видео эх сурвалж</strong>' +
-            '<div class="tabs vid-mode-tabs">' +
-              '<button type="button" id="vidTabUrl" class="' + (vidUI.mode === 'url' ? 'on' : '') + '">Холбоос (YouTube / MP4)</button>' +
-              '<button type="button" id="vidTabUpload" class="' + (vidUI.mode === 'upload' ? 'on' : '') + '">Файл хуулах (50 MB хүртэл)</button>' +
-            '</div>' +
-            '<div id="vidUrlPane" ' + (vidUI.mode === 'url' ? '' : 'hidden') + '>' +
-              '<input id="sysVideoUrl" type="url" placeholder="https://youtu.be/... эсвэл https://.../video.mp4" value="' + esc(initialUrl) + '" style="width:100%">' +
-            '</div>' +
-            '<div id="vidUploadPane" ' + (vidUI.mode === 'upload' ? '' : 'hidden') + '>' +
-              '<input id="vidFileInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov" hidden>' +
-              '<div class="vid-drop" id="vidDrop" tabindex="0" role="button">' +
-                '<strong>Видео файл сонгох эсвэл энд чирж тавих</strong>' +
-                '<p>MP4, WebM, MOV · дээд хэмжээ 50 MB</p>' +
-              '</div>' +
-              '<div id="vidStatus" class="vid-status" hidden></div>' +
-              '<div id="vidPreview" class="vid-preview" hidden></div>' +
-            '</div>' +
-            '<div id="vidErr" class="msg-err" role="alert"></div>' +
-          '</div>' +
-          '<div class="pdf-admin-box">' +
-            '<strong style="display:block;font-size:14px;margin-bottom:8px">PDF гарын авлага (сонголтоор)</strong>' +
-            '<input id="pdfFileInput" type="file" accept="application/pdf,.pdf" hidden>' +
-            '<div class="pdf-admin-row">' +
-              '<button type="button" class="alt btn-sm" id="btnUploadPdf">PDF файл хуулах (25 MB хүртэл)</button>' +
-              '<button type="button" class="btn-danger btn-sm" id="btnClearPdf"' + (existing && existing.guide_pdf_url ? '' : ' hidden') + '>Устгах</button>' +
-            '</div>' +
-            '<div id="pdfStatus" class="vid-status" hidden></div>' +
-            '<div id="pdfAttached" class="pdf-attached"' + (existing && existing.guide_pdf_url ? '' : ' hidden') + '>' +
-              '<span>Хавсаргасан: <strong id="pdfAttachedName">' + esc(existing ? (existing.guide_pdf_name || (existing.guide_pdf_url ? extractFilenameFromUrl(existing.guide_pdf_url) : '')) : '') + '</strong></span>' +
-            '</div>' +
-            '<div class="form-grid-2" style="margin-top:10px">' +
-              '<label class="field-label" style="margin:0">PDF холбоос (эсвэл шууд хуулна)' +
-                '<input id="sysPdfUrl" type="url" value="' + esc(existing ? (existing.guide_pdf_url || '') : '') + '" placeholder="https://.../guide.pdf">' +
-              '</label>' +
-              '<label class="field-label" style="margin:0">Файлын харагдах нэр' +
-                '<input id="sysPdfName" type="text" value="' + esc(existing ? (existing.guide_pdf_name || '') : '') + '" placeholder="Жнь: E-Mongolia заавар.pdf">' +
-              '</label>' +
-            '</div>' +
-            '<div id="pdfErr" class="msg-err" role="alert"></div>' +
-          '</div>' +
-          '<div class="modal-actions">' +
-            '<button type="button" class="alt" data-close>Болих</button>' +
-            '<button type="submit" id="btnSysSave">' + (isEdit ? 'Хадгалах' : 'Нэмэх') + '</button>' +
-          '</div>' +
-        '</form>' +
-      '</div>',
-      () => cleanupOrphans('')
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="sysModTitle"><div class="modal-head"><h2 id="sysModTitle">' + (isEdit ? 'Хичээл засах' : 'Шинэ хичээл нэмэх') + '</h2><button type="button" class="modal-close" data-close aria-label="Хаах">×</button></div>' +
+      '<form id="sysForm"><div class="modal-body">' +
+        '<div class="field"><label class="field-label" for="sysTitle">Хичээлийн нэр <span class="field-req">*</span></label><input id="sysTitle" type="text" class="input" required value="' + esc(existing ? existing.title : '') + '" placeholder="Жнь: E-Mongolia — Лавлагаа авах"></div>' +
+        '<div class="form-grid-2"><div class="field"><label class="field-label" for="sysCat">Ангилал</label><input id="sysCat" type="text" class="input" list="sysCatList" value="' + esc(existing ? (existing.category || 'Ерөнхий') : 'Ерөнхий') + '"><datalist id="sysCatList">' + cats.map(c => '<option value="' + esc(c) + '"></option>').join('') + '</datalist></div>' +
+        '<div class="field"><label class="field-label" for="sysDur">Хугацаа</label><input id="sysDur" type="text" class="input" value="' + esc(existing ? (existing.duration || '') : '') + '" placeholder="03:45"></div></div>' +
+        '<div class="form-grid-2"><div class="field"><label class="field-label" for="sysOrder">Дараалал</label><input id="sysOrder" type="number" class="input" value="' + esc(existing ? (existing.sort_order ?? 0) : (state.systems.length + 1)) + '"></div>' +
+        '<div class="field"><label class="field-label" for="sysActive">Төлөв</label><select id="sysActive" class="select"><option value="true"' + (!existing || existing.is_active !== false ? ' selected' : '') + '>Идэвхтэй</option><option value="false"' + (existing && existing.is_active === false ? ' selected' : '') + '>Нуусан</option></select></div></div>' +
+        '<div class="field"><label class="field-label" for="sysDesc">Товч тайлбар</label><textarea id="sysDesc" class="textarea" rows="2">' + esc(existing ? (existing.description || '') : '') + '</textarea></div>' +
+        '<div class="field"><label class="field-label" for="sysSteps">Алхмууд <span class="field-hint">мөр бүрт нэг алхам</span></label><textarea id="sysSteps" class="textarea" rows="3">' + esc(stepsText) + '</textarea></div>' +
+        '<div class="field"><label class="field-label" for="sysVideoUrl">Видео URL эсвэл файл хуулах</label><input id="sysVideoUrl" type="url" class="input" value="' + esc(existing ? (existing.video_url || '') : '') + '" placeholder="https://… (MP4 / YouTube)"><div class="upload-box" style="margin-top:6px"><div class="upload-row"><input id="sysVideoFile" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" style="font-size:12.5px"><button type="button" class="btn btn-secondary btn-sm" id="btnUploadVideo">Видео хуулах</button></div><div id="vidUpStatus" class="field-hint" style="margin-top:4px">50 MB хүртэл MP4/WebM. Постер зураг автоматаар авна.</div></div></div>' +
+        '<div class="field"><label class="field-label" for="sysPosterUrl">Постер зураг (16:9 Thumbnail)</label><input id="sysPosterUrl" type="url" class="input" value="' + esc(existing ? (existing.poster_url || '') : '') + '" placeholder="https://… (JPG / PNG / WebP)"><div class="upload-box" style="margin-top:6px"><div class="upload-row"><input id="sysPosterFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" style="font-size:12.5px"><button type="button" class="btn btn-secondary btn-sm" id="btnUploadPoster">Зураг хуулах</button></div><div id="posterUpStatus" class="field-hint" style="margin-top:4px">5 MB хүртэл JPG/PNG/WebP.</div></div></div>' +
+        '<div class="field" style="margin-bottom:0"><label class="field-label" for="sysPdfUrl">PDF гарын авлага</label><input id="sysPdfUrl" type="url" class="input" value="' + esc(existing ? (existing.guide_pdf_url || '') : '') + '" placeholder="https://… (PDF)"><input id="sysPdfName" type="text" class="input" style="margin-top:6px" value="' + esc(existing ? (existing.guide_pdf_name || '') : '') + '" placeholder="PDF файлын нэр"><div class="upload-box" style="margin-top:6px"><div class="upload-row"><input id="sysPdfFile" type="file" accept="application/pdf,.pdf" style="font-size:12.5px"><button type="button" class="btn btn-secondary btn-sm" id="btnUploadPdf">PDF хуулах</button></div><div id="pdfUpStatus" class="field-hint" style="margin-top:4px">25 MB хүртэл PDF файл.</div></div></div>' +
+      '</div><div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Болих</button><button type="submit" class="btn btn-primary" id="btnSaveSys">' + (isEdit ? 'Өөрчлөлт хадгалах' : 'Хичээл нэмэх') + '</button></div></form></div>'
     );
-
-    const urlPane = $('#vidUrlPane', modalRoot);
-    const upPane = $('#vidUploadPane', modalRoot);
-    const tabUrl = $('#vidTabUrl', modalRoot);
-    const tabUp = $('#vidTabUpload', modalRoot);
-    const urlInput = $('#sysVideoUrl', modalRoot);
-    const fileInput = $('#vidFileInput', modalRoot);
-    const drop = $('#vidDrop', modalRoot);
-    const statusEl = $('#vidStatus', modalRoot);
-    const prevEl = $('#vidPreview', modalRoot);
-    const errEl = $('#vidErr', modalRoot);
-    const saveBtn = $('#btnSysSave', modalRoot);
-
-    const showPreview = (url, label) => {
-      prevEl.hidden = false;
-      prevEl.innerHTML =
-        '<div class="line"><small><strong>' + esc(label) + '</strong></small>' +
-        '<button type="button" class="alt btn-sm" id="btnClearVid">Өөр файл сонгох</button></div>' +
-        '<video controls playsinline preload="metadata" src="' + esc(url) + '"></video>';
-      $('#btnClearVid', prevEl).onclick = () => {
-        prevEl.hidden = true;
-        prevEl.innerHTML = '';
-        urlInput.value = isEdit ? initialUrl : '';
-      };
-    };
-
-    if (startUpload && initialUrl) {
-      showPreview(initialUrl, 'Одоо хадгалагдсан видео');
-    }
-
-    const setMode = mode => {
-      vidUI.mode = mode;
-      tabUrl.classList.toggle('on', mode === 'url');
-      tabUp.classList.toggle('on', mode === 'upload');
-      urlPane.hidden = mode !== 'url';
-      upPane.hidden = mode !== 'upload';
-      errEl.textContent = '';
-    };
-    tabUrl.onclick = () => setMode('url');
-    tabUp.onclick = () => setMode('upload');
-
-    const handleFile = async file => {
-      if (!file || vidUI.uploading) return;
-      errEl.textContent = '';
-      const ext = fileExt(file.name);
-      const mimeOk = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'].includes(file.type);
-      if (!VIDEO_EXT_MIME[ext]) {
-        errEl.textContent = 'Зөвхөн MP4, WebM, MOV форматтай видео файл хуулах боломжтой.';
-        return;
-      }
-      if (file.size > VIDEO_MAX_BYTES) {
-        errEl.textContent = 'Файлын хэмжээ ' + formatBytes(file.size) + ' байна. 50 MB-аас их видеог YouTube-д байршуулаад холбоосыг нь оруулна уу.';
-        return;
-      }
-      const contentType = mimeOk ? file.type : VIDEO_EXT_MIME[ext];
-      const path = 'systems/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '-' + safeVideoName(file.name);
-
-      vidUI.uploading = true;
-      saveBtn.disabled = true;
-      drop.classList.add('is-busy');
-      statusEl.hidden = false;
-      statusEl.innerHTML = '<span class="vid-spin"></span><span>Хуулж байна… ' + esc(file.name) + ' (' + formatBytes(file.size) + ')</span>';
-
-      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, file, {
-        cacheControl: '3600',
-        upsert: false,
-        contentType
-      });
-
-      vidUI.uploading = false;
-      saveBtn.disabled = false;
-      drop.classList.remove('is-busy');
-      statusEl.hidden = true;
-
-      if (!$('#sysForm', modalRoot)) {
-        if (!error) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
-        return;
-      }
-      if (error) {
-        errEl.textContent = 'Видео хуулахад алдаа гарлаа: ' + error.message;
-        return;
-      }
+    $('#btnUploadVideo', modalRoot).onclick = async () => {
+      const f = $('#sysVideoFile', modalRoot).files[0], st = $('#vidUpStatus', modalRoot), btn = $('#btnUploadVideo', modalRoot);
+      if (!f) { toast('Эхлээд видео файл сонгоно уу', 'err'); return; }
+      if (f.size > VIDEO_MAX_BYTES) { toast('Видео файл 50 MB-аас хэтэрч байна', 'err'); return; }
+      const path = 'videos/' + safeStorageName(f.name, 'mp4');
+      setBtnBusy(btn, true, 'Хуулж байна…'); st.textContent = 'Хуулж байна (' + formatBytes(f.size) + ')…';
+      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, f, { contentType: f.type || VIDEO_EXT_MIME[fileExt(f.name)] || 'video/mp4', upsert: false });
+      if (error) { st.textContent = 'Алдаа: ' + error.message; setBtnBusy(btn, false); return; }
       const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
-      const publicUrl = pub && pub.publicUrl ? pub.publicUrl : '';
-      vidUI.sessionUploads.push(path);
-      urlInput.value = publicUrl;
-      showPreview(publicUrl, 'Амжилттай хуулагдлаа · ' + file.name);
-      toast('Видео амжилттай хуулагдлаа', 'ok');
-    };
-
-    drop.onclick = () => fileInput.click();
-    drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
-    drop.ondragover = e => { e.preventDefault(); drop.classList.add('is-over'); };
-    drop.ondragleave = () => drop.classList.remove('is-over');
-    drop.ondrop = e => {
-      e.preventDefault();
-      drop.classList.remove('is-over');
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) handleFile(f);
-    };
-    fileInput.onchange = () => {
-      const f = fileInput.files && fileInput.files[0];
-      if (f) handleFile(f);
-      fileInput.value = '';
-    };
-
-    // PDF Guide upload wiring
-    const pdfFileInput = $('#pdfFileInput', modalRoot);
-    const btnUploadPdf = $('#btnUploadPdf', modalRoot);
-    const btnClearPdf = $('#btnClearPdf', modalRoot);
-    const pdfStatus = $('#pdfStatus', modalRoot);
-    const pdfAttached = $('#pdfAttached', modalRoot);
-    const pdfAttachedName = $('#pdfAttachedName', modalRoot);
-    const pdfUrlInput = $('#sysPdfUrl', modalRoot);
-    const pdfNameInput = $('#sysPdfName', modalRoot);
-    const pdfErrEl = $('#pdfErr', modalRoot);
-
-    const syncPdfUi = () => {
-      const u = pdfUrlInput.value.trim();
-      const n = pdfNameInput.value.trim() || (u ? extractFilenameFromUrl(u) : '');
-      btnClearPdf.hidden = !u;
-      pdfAttached.hidden = !u;
-      if (pdfAttachedName) pdfAttachedName.textContent = n;
-    };
-
-    pdfUrlInput.addEventListener('input', syncPdfUi);
-    pdfNameInput.addEventListener('input', syncPdfUi);
-    btnUploadPdf.onclick = () => pdfFileInput.click();
-    btnClearPdf.onclick = () => {
-      pdfUrlInput.value = '';
-      pdfNameInput.value = '';
-      pdfErrEl.textContent = '';
-      syncPdfUi();
-    };
-
-    pdfFileInput.onchange = async () => {
-      const f = pdfFileInput.files && pdfFileInput.files[0];
-      pdfFileInput.value = '';
-      if (!f || vidUI.uploading) return;
-      pdfErrEl.textContent = '';
-      const ext = fileExt(f.name);
-      if (ext !== 'pdf' && f.type !== 'application/pdf') {
-        pdfErrEl.textContent = 'Зөвхөн .pdf форматтай файл хуулах боломжтой.';
-        return;
+      $('#sysVideoUrl', modalRoot).value = pub.publicUrl; st.textContent = 'Видео амжилттай хуулагдлаа.';
+      if (!$('#sysPosterUrl', modalRoot).value.trim()) {
+        try {
+          const blob = await captureVideoFrameBlob(f);
+          const pPath = 'posters/' + safeStorageName(f.name + '.jpg', 'jpg');
+          const { error: pe } = await sb.storage.from(VIDEO_BUCKET).upload(pPath, blob, { contentType: 'image/jpeg', upsert: false });
+          if (!pe) { const { data: pPub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(pPath); $('#sysPosterUrl', modalRoot).value = pPub.publicUrl; $('#posterUpStatus', modalRoot).textContent = 'Видеоноос постер зураг автоматаар авлаа.'; }
+        } catch (_) {}
       }
-      if (f.size > PDF_MAX_BYTES) {
-        pdfErrEl.textContent = 'PDF файлын хэмжээ ' + formatBytes(f.size) + ' байна. 25 MB хүртэлх файл хуулна уу.';
-        return;
-      }
-      const path = 'guides/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '-' + safeVideoName(f.name).replace(/\.[^.]+$/, '') + '.pdf';
-      vidUI.uploading = true;
-      saveBtn.disabled = true;
-      btnUploadPdf.disabled = true;
-      pdfStatus.hidden = false;
-      pdfStatus.innerHTML = '<span class="vid-spin"></span><span>PDF хуулж байна… ' + esc(f.name) + ' (' + formatBytes(f.size) + ')</span>';
-
-      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, f, {
-        cacheControl: '3600',
-        upsert: false,
-        contentType: 'application/pdf'
-      });
-
-      vidUI.uploading = false;
-      saveBtn.disabled = false;
-      btnUploadPdf.disabled = false;
-      pdfStatus.hidden = true;
-
-      if (!$('#sysForm', modalRoot)) {
-        if (!error) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
-        return;
-      }
-      if (error) {
-        pdfErrEl.textContent = 'PDF хуулахад алдаа гарлаа: ' + error.message;
-        return;
-      }
+      setBtnBusy(btn, false); toast('Видео хуулагдлаа', 'ok');
+    };
+    $('#btnUploadPoster', modalRoot).onclick = async () => {
+      const f = $('#sysPosterFile', modalRoot).files[0], st = $('#posterUpStatus', modalRoot), btn = $('#btnUploadPoster', modalRoot);
+      if (!f) { toast('Зураг сонгоно уу', 'err'); return; }
+      if (f.size > IMG_MAX_BYTES) { toast('Зураг 5 MB-аас хэтэрч байна', 'err'); return; }
+      const path = 'posters/' + safeStorageName(f.name, 'jpg');
+      setBtnBusy(btn, true, 'Хуулж байна…');
+      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, f, { contentType: f.type || IMG_EXT_MIME[fileExt(f.name)] || 'image/jpeg', upsert: false });
+      setBtnBusy(btn, false);
+      if (error) { st.textContent = 'Алдаа: ' + error.message; return; }
       const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
-      const publicUrl = pub && pub.publicUrl ? pub.publicUrl : '';
-      vidUI.sessionUploads.push(path);
-      pdfUrlInput.value = publicUrl;
-      pdfNameInput.value = f.name;
-      syncPdfUi();
-      toast('PDF гарын авлага амжилттай хуулагдлаа', 'ok');
+      $('#sysPosterUrl', modalRoot).value = pub.publicUrl; st.textContent = 'Постер зураг хуулагдлаа.'; toast('Постер зураг хуулагдлаа', 'ok');
     };
-
+    $('#btnUploadPdf', modalRoot).onclick = async () => {
+      const f = $('#sysPdfFile', modalRoot).files[0], st = $('#pdfUpStatus', modalRoot), btn = $('#btnUploadPdf', modalRoot);
+      if (!f) { toast('PDF файл сонгоно уу', 'err'); return; }
+      if (f.size > PDF_MAX_BYTES) { toast('PDF файл 25 MB-аас хэтэрч байна', 'err'); return; }
+      const path = 'guides/' + safeStorageName(f.name, 'pdf');
+      setBtnBusy(btn, true, 'Хуулж байна…');
+      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, f, { contentType: 'application/pdf', upsert: false });
+      setBtnBusy(btn, false);
+      if (error) { st.textContent = 'Алдаа: ' + error.message; return; }
+      const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
+      $('#sysPdfUrl', modalRoot).value = pub.publicUrl;
+      if (!$('#sysPdfName', modalRoot).value.trim()) $('#sysPdfName', modalRoot).value = f.name;
+      st.textContent = 'PDF гарын авлага хуулагдлаа.'; toast('PDF хуулагдлаа', 'ok');
+    };
     $('#sysForm', modalRoot).onsubmit = async e => {
       e.preventDefault();
-      if (vidUI.uploading) { toast('Файл хуулж дуустал түр хүлээнэ үү', 'err'); return; }
-      const title = $('#sysTitle', modalRoot).value.trim();
-      if (!title) return;
-      const steps = $('#sysSteps', modalRoot).value.split('\n').map(s => s.trim()).filter(Boolean);
-      const videoUrl = urlInput.value.trim();
-      const pdfUrl = pdfUrlInput.value.trim();
-      const pdfName = pdfNameInput.value.trim() || (pdfUrl ? extractFilenameFromUrl(pdfUrl) : '');
-      const catVal = ($('#sysCat', modalRoot).value || '').trim() || 'Ерөнхий';
-
+      const btn = $('#btnSaveSys', modalRoot); const title = $('#sysTitle', modalRoot).value.trim(); if (!title) return;
+      const stepsArr = $('#sysSteps', modalRoot).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       const payload = {
-        title,
-        slug: isEdit ? existing.slug : slugify(title),
-        category: catVal,
-        duration: $('#sysDur', modalRoot).value.trim() || 'Видео',
-        sort_order: Number($('#sysOrder', modalRoot).value) || 0,
-        is_active: $('#sysActive', modalRoot).value === 'true',
-        description: $('#sysDesc', modalRoot).value.trim(),
-        steps,
-        video_url: videoUrl,
-        guide_pdf_url: pdfUrl || null,
-        guide_pdf_name: pdfUrl ? pdfName : null,
-        icon: isEdit ? (existing.icon || 'globe') : 'globe',
-        updated_at: new Date().toISOString()
+        title, slug: existing ? existing.slug : slugify(title), category: $('#sysCat', modalRoot).value.trim() || 'Ерөнхий',
+        duration: $('#sysDur', modalRoot).value.trim(), sort_order: parseInt($('#sysOrder', modalRoot).value, 10) || 0,
+        is_active: $('#sysActive', modalRoot).value === 'true', description: $('#sysDesc', modalRoot).value.trim(),
+        steps: stepsArr, video_url: $('#sysVideoUrl', modalRoot).value.trim(),
+        poster_url: $('#sysPosterUrl', modalRoot).value.trim() || null,
+        guide_pdf_url: $('#sysPdfUrl', modalRoot).value.trim() || null,
+        guide_pdf_name: $('#sysPdfName', modalRoot).value.trim() || null,
+        icon: existing ? (existing.icon || 'video') : 'video', updated_at: new Date().toISOString()
       };
-
-      setBtnBusy(saveBtn, true, 'Хадгалж байна...');
-      let err;
-      if (isEdit) {
-        ({ error: err } = await sb.from('training_systems').update(payload).eq('id', existing.id));
-      } else {
-        ({ error: err } = await sb.from('training_systems').insert(payload));
-      }
-      if (err) {
-        errEl.textContent = err.message;
-        setBtnBusy(saveBtn, false);
-        return;
-      }
-
-      await cleanupOrphans(videoUrl, pdfUrl);
-      modalCleanup = null;
-      await loadPortalData(true);
-      closeModal();
-      toast(isEdit ? 'Хичээл шинэчлэгдлээ' : 'Шинэ хичээл нэмэгдлээ', 'ok');
-      renderAdmin();
+      setBtnBusy(btn, true, 'Хадгалж байна…');
+      const res = isEdit
+        ? await sb.from('training_systems').update(payload).eq('id', existing.id).select('*').single()
+        : await sb.from('training_systems').insert(payload).select('*').single();
+      setBtnBusy(btn, false);
+      if (res.error) { toast('Хадгалахад алдаа: ' + res.error.message, 'err'); return; }
+      closeModal(); await loadPortalData(true); toast(isEdit ? 'Хичээл шинэчлэгдлээ' : 'Шинэ хичээл нэмэгдлээ', 'ok'); renderAdmin();
     };
   }
 
-  // ---------- Init ----------
   async function init() {
-    const yearEl = $('#year');
-    if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
     window.addEventListener('hashchange', renderRoute);
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !modalRoot.hidden) closeModal();
-    });
-
-    sb.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session && session.user) {
-        completeEmailLogin(session.user);
+    sb.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'SIGNED_IN' && session && session.user && !state.authUser) {
+        await syncAuthSession(); state.loadedData = false; renderRoute();
       }
     });
-
-    mainEl.innerHTML = bootLoaderHtml();
-    setTopLoading(true);
-    try {
-      await syncAuthSession();
-      await renderRoute();
-    } finally {
-      setTopLoading(false);
-    }
+    await syncAuthSession();
+    await renderRoute();
   }
 
   init();

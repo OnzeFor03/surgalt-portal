@@ -3,43 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Цахим сургалт · Төрийн цахим үйлчилгээний зохицуулалтын газар</title>
-<meta name="description" content="Төрийн цахим үйлчилгээний зохицуулалтын газар — Цахим системүүдийн видео сургалтын портал.">
-<meta name="theme-color" content="#102955">
+<title>Сургалтын сан · Төрийн цахим үйлчилгээний зохицуулалтын газар</title>
+<meta name="description" content="Төрийн цахим үйлчилгээний зохицуулалтын газар — Цахим ур чадварын видео сургалтын платформ.">
+<meta name="theme-color" content="#09090b">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
-<a class="skip" href="#main">Үндсэн агуулга руу очих</a>
-
+<a class="skip-link" href="#main">Үндсэн агуулга руу очих</a>
 <div id="topLoad" class="top-load" aria-hidden="true"></div>
-<header class="site-header" id="siteHeader">
-  <a class="brand" href="#/" aria-label="Нүүр хуудас">
-    <img src="assets/emblem.svg" width="55" height="55" alt="ТЦҮЗГ-ын албан ёсны лого">
-    <span>Төрийн цахим үйлчилгээний<br>зохицуулалтын газар</span>
-  </a>
-  <nav id="nav" aria-label="Үндсэн цэс"></nav>
+
+<header class="topbar" id="siteHeader" hidden>
+  <div class="topbar-inner">
+    <div class="topbar-left">
+      <a class="topbar-brand" href="#/" aria-label="Сургалтын сан нүүр">
+        <img src="assets/emblem.svg" width="26" height="26" alt="ТЦҮЗГ">
+        <span class="topbar-wordmark">Сургалтын сан</span>
+        <span class="topbar-org-tag">ТЦҮЗГ</span>
+      </a>
+      <nav class="topbar-nav" id="topNav" aria-label="Үндсэн цэс"></nav>
+    </div>
+    <div class="topbar-right" id="topRight"></div>
+  </div>
 </header>
 
 <main id="main" tabindex="-1">
-  <div class="boot-loader" role="status" aria-live="polite" aria-busy="true">
-    <div class="boot-ring" aria-hidden="true"><img src="assets/emblem.svg" width="54" height="54" alt=""></div>
-    <p>Сургалтын порталыг ачаалж байна…</p>
-    <div class="boot-skel" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="skel-page" role="status" aria-live="polite" aria-busy="true">
+    <div class="skel-bar" style="width:220px;height:26px;margin-bottom:20px"></div>
+    <div class="skel-grid">
+      <div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:40%;height:12px"></div><div class="skel-bar" style="width:85%;height:16px"></div><div class="skel-bar" style="width:65%;height:13px"></div></div></div>
+      <div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:40%;height:12px"></div><div class="skel-bar" style="width:85%;height:16px"></div><div class="skel-bar" style="width:65%;height:13px"></div></div></div>
+      <div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:40%;height:12px"></div><div class="skel-bar" style="width:85%;height:16px"></div><div class="skel-bar" style="width:65%;height:13px"></div></div></div>
+    </div>
   </div>
 </main>
 
-<footer class="site-footer">
-  <span>Төрийн цахим үйлчилгээний зохицуулалтын газар</span>
-  <span>Видео зааврын сан · © <span id="year"></span></span>
+<footer class="site-footer" id="siteFooter" hidden>
+  <div class="footer-inner">
+    <span>Төрийн цахим үйлчилгээний зохицуулалтын газар</span>
+    <span>Цахим сургалтын платформ · © <span id="year"></span></span>
+  </div>
 </footer>
 
 <div id="modalRoot" class="modal-root" hidden></div>
 <div id="toastHost" class="toast-host" role="status" aria-live="polite"></div>
-<noscript><p style="padding:2rem;text-align:center">Энэ порталыг ашиглахын тулд JavaScript идэвхжүүлнэ үү.</p></noscript>
+<noscript><p style="padding:2rem;text-align:center;font-family:sans-serif">Энэ порталыг ашиглахын тулд JavaScript идэвхжүүлнэ үү.</p></noscript>
 
 <script src="config.js?v=3"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
