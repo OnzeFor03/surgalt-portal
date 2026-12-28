@@ -191,11 +191,11 @@
 
   function categoryVisual(cat) {
     const key = String(cat || 'Ерөнхий');
-    if (/e-mongolia/i.test(key)) return { kind: 'emongolia', glow: 'rgba(37, 99, 235, 0.34)', code: 'E-MONGOLIA' };
-    if (/тоон|гарын үсэг/i.test(key)) return { kind: 'pki', glow: 'rgba(99, 102, 241, 0.32)', code: 'PKI · SIGN' };
-    if (/кибер|аюулгүй/i.test(key)) return { kind: 'cyber', glow: 'rgba(16, 185, 129, 0.3)', code: 'SEC-OPS' };
-    if (/хурдан|khurdan/i.test(key)) return { kind: 'khurdan', glow: 'rgba(6, 182, 212, 0.32)', code: 'KHURDAN' };
-    return { kind: 'gov', glow: 'rgba(59, 130, 246, 0.26)', code: 'GOV-EDU' };
+    if (/e-mongolia/i.test(key)) return { kind: 'emongolia', glow: 'rgba(31, 122, 87, 0.30)', code: 'E-MONGOLIA' };
+    if (/тоон|гарын үсэг/i.test(key)) return { kind: 'pki', glow: 'rgba(198, 138, 43, 0.30)', code: 'PKI · SIGN' };
+    if (/кибер|аюулгүй/i.test(key)) return { kind: 'cyber', glow: 'rgba(21, 82, 59, 0.32)', code: 'SEC-OPS' };
+    if (/хурдан|khurdan/i.test(key)) return { kind: 'khurdan', glow: 'rgba(184, 106, 69, 0.28)', code: 'KHURDAN' };
+    return { kind: 'gov', glow: 'rgba(74, 90, 82, 0.28)', code: 'GOV-EDU' };
   }
 
   function renderAuthNetworkSvg() {
@@ -203,14 +203,14 @@
       '<svg class="auth-showcase-svg" viewBox="0 0 640 820" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
         '<defs>' +
           '<linearGradient id="pulseGold" x1="0%" y1="0%" x2="100%" y2="0%">' +
-            '<stop offset="0%" stop-color="#f59e0b" stop-opacity="0"/>' +
-            '<stop offset="50%" stop-color="#fbbf24" stop-opacity="0.95"/>' +
-            '<stop offset="100%" stop-color="#fef3c7" stop-opacity="0"/>' +
+            '<stop offset="0%" stop-color="#C68A2B" stop-opacity="0"/>' +
+            '<stop offset="50%" stop-color="#E3AE52" stop-opacity="0.95"/>' +
+            '<stop offset="100%" stop-color="#F9F1E1" stop-opacity="0"/>' +
           '</linearGradient>' +
           '<linearGradient id="pulseBlue" x1="0%" y1="0%" x2="100%" y2="0%">' +
-            '<stop offset="0%" stop-color="#3b82f6" stop-opacity="0"/>' +
-            '<stop offset="50%" stop-color="#60a5fa" stop-opacity="0.9"/>' +
-            '<stop offset="100%" stop-color="#dbeafe" stop-opacity="0"/>' +
+            '<stop offset="0%" stop-color="#7FC9A6" stop-opacity="0"/>' +
+            '<stop offset="50%" stop-color="#A9DCC3" stop-opacity="0.9"/>' +
+            '<stop offset="100%" stop-color="#E6F1EB" stop-opacity="0"/>' +
           '</linearGradient>' +
         '</defs>' +
         '<path class="net-path-base" d="M -30 140 C 120 90, 260 220, 440 160 S 600 90, 680 150"/>' +
@@ -222,134 +222,136 @@
         '<path class="net-path-base" d="M -20 680 C 150 610, 310 660, 490 570 S 610 510, 670 540"/>' +
         '<path class="net-pulse-blue net-pulse-delay" d="M -20 680 C 150 610, 310 660, 490 570 S 610 510, 670 540"/>' +
         '<g>' +
-          '<circle class="net-node" cx="156" cy="148" r="3" fill="#fbbf24"/>' +
-          '<circle cx="156" cy="148" r="8" fill="none" stroke="rgba(251,191,36,0.22)" stroke-width="1"/>' +
-          '<circle class="net-node net-node-d2" cx="440" cy="160" r="2.8" fill="#60a5fa"/>' +
-          '<circle cx="440" cy="160" r="7.5" fill="none" stroke="rgba(96,165,250,0.22)" stroke-width="1"/>' +
-          '<circle class="net-node net-node-d3" cx="352" cy="422" r="3" fill="#60a5fa"/>' +
-          '<circle cx="352" cy="422" r="9" fill="none" stroke="rgba(96,165,250,0.2)" stroke-width="1"/>' +
-          '<circle class="net-node" cx="490" cy="570" r="2.8" fill="#fbbf24"/>' +
-          '<circle cx="490" cy="570" r="8" fill="none" stroke="rgba(251,191,36,0.2)" stroke-width="1"/>' +
+          '<circle class="net-node" cx="156" cy="148" r="3" fill="#E3AE52"/>' +
+          '<circle cx="156" cy="148" r="8" fill="none" stroke="rgba(227,174,82,0.26)" stroke-width="1"/>' +
+          '<circle class="net-node net-node-d2" cx="440" cy="160" r="2.8" fill="#A9DCC3"/>' +
+          '<circle cx="440" cy="160" r="7.5" fill="none" stroke="rgba(169,220,195,0.26)" stroke-width="1"/>' +
+          '<circle class="net-node net-node-d3" cx="352" cy="422" r="3" fill="#A9DCC3"/>' +
+          '<circle cx="352" cy="422" r="9" fill="none" stroke="rgba(169,220,195,0.22)" stroke-width="1"/>' +
+          '<circle class="net-node" cx="490" cy="570" r="2.8" fill="#E3AE52"/>' +
+          '<circle cx="490" cy="570" r="8" fill="none" stroke="rgba(227,174,82,0.22)" stroke-width="1"/>' +
         '</g>' +
       '</svg>'
     );
   }
 
+  // v17 — Warm Cream / Forest Green / Sage / Olive / Terracotta-Gold / Slate-Pine editorial thumbnails
   function renderCategoryThumbSvg(category, opts = {}) {
     const vis = categoryVisual(category);
     const id = 'th' + (++svgUid);
-    const mono = opts.mini ? '' : '<text x="16" y="164" fill="rgba(255,255,255,0.34)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="600" letter-spacing="1.4">' + esc(vis.code) + '</text>';
+    const mono = opts.mini ? '' : '<text x="16" y="164" fill="rgba(246,243,236,0.42)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="600" letter-spacing="1.4">' + esc(vis.code) + '</text>';
+    const grain = '<g stroke="rgba(246,243,236,0.055)" stroke-width="1">' +
+      '<line x1="0" y1="45" x2="320" y2="45"/><line x1="0" y1="90" x2="320" y2="90"/><line x1="0" y1="135" x2="320" y2="135"/>' +
+      '<line x1="80" y1="0" x2="80" y2="180"/><line x1="160" y1="0" x2="160" y2="180"/><line x1="240" y1="0" x2="240" y2="180"/>' +
+    '</g>';
+    const open = '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">';
 
     if (vis.kind === 'emongolia') {
-      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      return open +
         '<defs>' +
-          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#081329"/><stop offset="100%" stop-color="#0f2957"/></linearGradient>' +
-          '<radialGradient id="' + id + 'gl" cx="72%" cy="28%" r="55%"><stop offset="0%" stop-color="#3b82f6" stop-opacity="0.34"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0F3326"/><stop offset="100%" stop-color="#1E5A40"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="74%" cy="24%" r="58%"><stop offset="0%" stop-color="#D9A64A" stop-opacity="0.30"/><stop offset="100%" stop-color="#D9A64A" stop-opacity="0"/></radialGradient>' +
         '</defs>' +
         '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
-        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
-        '<g stroke="rgba(255,255,255,0.05)" stroke-width="1">' +
-          '<line x1="0" y1="45" x2="320" y2="45"/><line x1="0" y1="90" x2="320" y2="90"/><line x1="0" y1="135" x2="320" y2="135"/>' +
-          '<line x1="80" y1="0" x2="80" y2="180"/><line x1="160" y1="0" x2="160" y2="180"/><line x1="240" y1="0" x2="240" y2="180"/>' +
-        '</g>' +
-        '<rect x="78" y="34" width="164" height="106" rx="8" fill="rgba(15,23,42,0.55)" stroke="rgba(147,197,253,0.28)" stroke-width="1"/>' +
-        '<line x1="78" y1="52" x2="242" y2="52" stroke="rgba(147,197,253,0.2)" stroke-width="1"/>' +
-        '<circle cx="90" cy="43" r="2.2" fill="#60a5fa"/><circle cx="99" cy="43" r="2.2" fill="rgba(255,255,255,0.28)"/><circle cx="108" cy="43" r="2.2" fill="rgba(255,255,255,0.18)"/>' +
-        '<rect x="92" y="64" width="52" height="62" rx="5" fill="rgba(37,99,235,0.18)" stroke="rgba(96,165,250,0.4)" stroke-width="1"/>' +
-        '<circle cx="118" cy="84" r="9" fill="none" stroke="#93c5fd" stroke-width="1.5"/>' +
-        '<path d="M104 114c2-9 26-9 28 0" fill="none" stroke="#93c5fd" stroke-width="1.5" stroke-linecap="round"/>' +
-        '<rect x="156" y="68" width="72" height="7" rx="3.5" fill="rgba(255,255,255,0.28)"/>' +
-        '<rect x="156" y="83" width="54" height="5" rx="2.5" fill="rgba(147,197,253,0.28)"/>' +
-        '<rect x="156" y="96" width="66" height="5" rx="2.5" fill="rgba(255,255,255,0.14)"/>' +
-        '<rect x="156" y="112" width="44" height="14" rx="4" fill="rgba(59,130,246,0.35)" stroke="rgba(147,197,253,0.5)" stroke-width="1"/>' +
-        '<circle cx="250" cy="42" r="14" fill="rgba(251,191,36,0.12)" stroke="rgba(251,191,36,0.45)" stroke-width="1"/>' +
-        '<path d="M245 42l3.5 3.5 6.5-7" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' + grain +
+        '<rect x="78" y="34" width="164" height="106" rx="9" fill="rgba(8,26,19,0.50)" stroke="rgba(211,231,220,0.30)" stroke-width="1"/>' +
+        '<line x1="78" y1="52" x2="242" y2="52" stroke="rgba(211,231,220,0.22)" stroke-width="1"/>' +
+        '<circle cx="90" cy="43" r="2.2" fill="#E3AE52"/><circle cx="99" cy="43" r="2.2" fill="rgba(246,243,236,0.30)"/><circle cx="108" cy="43" r="2.2" fill="rgba(246,243,236,0.18)"/>' +
+        '<rect x="92" y="64" width="52" height="62" rx="5" fill="rgba(169,220,195,0.12)" stroke="rgba(169,220,195,0.42)" stroke-width="1"/>' +
+        '<circle cx="118" cy="84" r="9" fill="none" stroke="#BFE3D1" stroke-width="1.5"/>' +
+        '<path d="M104 114c2-9 26-9 28 0" fill="none" stroke="#BFE3D1" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<rect x="156" y="68" width="72" height="7" rx="3.5" fill="rgba(246,243,236,0.34)"/>' +
+        '<rect x="156" y="83" width="54" height="5" rx="2.5" fill="rgba(169,220,195,0.34)"/>' +
+        '<rect x="156" y="96" width="66" height="5" rx="2.5" fill="rgba(246,243,236,0.16)"/>' +
+        '<rect x="156" y="112" width="44" height="14" rx="4" fill="rgba(198,138,43,0.34)" stroke="rgba(227,174,82,0.55)" stroke-width="1"/>' +
+        '<circle cx="250" cy="42" r="14" fill="rgba(227,174,82,0.14)" stroke="rgba(227,174,82,0.50)" stroke-width="1"/>' +
+        '<path d="M245 42l3.5 3.5 6.5-7" fill="none" stroke="#E3AE52" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
         mono +
       '</svg></div>';
     }
 
     if (vis.kind === 'pki') {
-      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      return open +
         '<defs>' +
-          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0d1126"/><stop offset="100%" stop-color="#1e1b4b"/></linearGradient>' +
-          '<radialGradient id="' + id + 'gl" cx="50%" cy="50%" r="52%"><stop offset="0%" stop-color="#6366f1" stop-opacity="0.34"/><stop offset="100%" stop-color="#6366f1" stop-opacity="0"/></radialGradient>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2A2A1C"/><stop offset="100%" stop-color="#4A4526"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="50%" cy="50%" r="54%"><stop offset="0%" stop-color="#C68A2B" stop-opacity="0.34"/><stop offset="100%" stop-color="#C68A2B" stop-opacity="0"/></radialGradient>' +
         '</defs>' +
         '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
         '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
-        '<circle cx="160" cy="90" r="66" fill="none" stroke="rgba(165,180,252,0.14)" stroke-width="1" stroke-dasharray="4 5"/>' +
-        '<circle cx="160" cy="90" r="46" fill="none" stroke="rgba(165,180,252,0.22)" stroke-width="1"/>' +
-        '<circle cx="160" cy="90" r="28" fill="rgba(99,102,241,0.14)" stroke="rgba(199,210,254,0.35)" stroke-width="1.2"/>' +
-        '<g stroke="#c7d2fe" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="160" cy="90" r="66" fill="none" stroke="rgba(236,214,166,0.16)" stroke-width="1" stroke-dasharray="4 5"/>' +
+        '<circle cx="160" cy="90" r="46" fill="none" stroke="rgba(236,214,166,0.26)" stroke-width="1"/>' +
+        '<circle cx="160" cy="90" r="28" fill="rgba(198,138,43,0.16)" stroke="rgba(240,214,150,0.42)" stroke-width="1.2"/>' +
+        '<g stroke="#F0DCA8" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
           '<circle cx="144" cy="90" r="10"/>' +
           '<line x1="154" y1="90" x2="186" y2="90"/>' +
           '<line x1="176" y1="90" x2="176" y2="98"/>' +
           '<line x1="184" y1="90" x2="184" y2="96"/>' +
         '</g>' +
-        '<circle cx="222" cy="54" r="13" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.55)" stroke-width="1"/>' +
-        '<path d="M217 54l3.5 3.5 6.5-7" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<line x1="40" y1="90" x2="94" y2="90" stroke="rgba(165,180,252,0.16)" stroke-width="1"/>' +
-        '<line x1="226" y1="90" x2="280" y2="90" stroke="rgba(165,180,252,0.16)" stroke-width="1"/>' +
+        '<circle cx="222" cy="54" r="13" fill="rgba(169,220,195,0.14)" stroke="rgba(169,220,195,0.55)" stroke-width="1"/>' +
+        '<path d="M217 54l3.5 3.5 6.5-7" fill="none" stroke="#A9DCC3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<line x1="40" y1="90" x2="94" y2="90" stroke="rgba(236,214,166,0.18)" stroke-width="1"/>' +
+        '<line x1="226" y1="90" x2="280" y2="90" stroke="rgba(236,214,166,0.18)" stroke-width="1"/>' +
         mono +
       '</svg></div>';
     }
 
     if (vis.kind === 'cyber') {
-      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      return open +
         '<defs>' +
-          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#091514"/><stop offset="100%" stop-color="#112b26"/></linearGradient>' +
-          '<radialGradient id="' + id + 'gl" cx="50%" cy="48%" r="55%"><stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/><stop offset="100%" stop-color="#10b981" stop-opacity="0"/></radialGradient>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0B1F19"/><stop offset="100%" stop-color="#14382B"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="50%" cy="48%" r="55%"><stop offset="0%" stop-color="#2FA878" stop-opacity="0.26"/><stop offset="100%" stop-color="#2FA878" stop-opacity="0"/></radialGradient>' +
         '</defs>' +
         '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
         '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
-        '<g stroke="rgba(52,211,153,0.08)" stroke-width="1" fill="none">' +
+        '<g stroke="rgba(169,220,195,0.09)" stroke-width="1" fill="none">' +
           '<path d="M0 30 L320 150"/><path d="M0 150 L320 30"/>' +
           '<circle cx="160" cy="90" r="68"/><circle cx="160" cy="90" r="48" stroke-dasharray="3 6"/>' +
         '</g>' +
-        '<path d="M160 40 L200 56 V92 C200 118 182 136 160 144 C138 136 120 118 120 92 V56 Z" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.62)" stroke-width="1.5"/>' +
-        '<rect x="148" y="84" width="24" height="20" rx="4" fill="rgba(15,23,42,0.7)" stroke="#fbbf24" stroke-width="1.5"/>' +
-        '<path d="M153 84v-6a7 7 0 0 1 14 0v6" fill="none" stroke="#fbbf24" stroke-width="1.5"/>' +
-        '<circle cx="160" cy="94" r="2.2" fill="#fbbf24"/>' +
-        '<circle cx="88" cy="60" r="3" fill="#34d399" opacity="0.65"/><circle cx="236" cy="118" r="3" fill="#fbbf24" opacity="0.65"/>' +
+        '<path d="M160 40 L200 56 V92 C200 118 182 136 160 144 C138 136 120 118 120 92 V56 Z" fill="rgba(169,220,195,0.12)" stroke="rgba(169,220,195,0.62)" stroke-width="1.5"/>' +
+        '<rect x="148" y="84" width="24" height="20" rx="4" fill="rgba(8,26,19,0.70)" stroke="#E3AE52" stroke-width="1.5"/>' +
+        '<path d="M153 84v-6a7 7 0 0 1 14 0v6" fill="none" stroke="#E3AE52" stroke-width="1.5"/>' +
+        '<circle cx="160" cy="94" r="2.2" fill="#E3AE52"/>' +
+        '<circle cx="88" cy="60" r="3" fill="#A9DCC3" opacity="0.7"/><circle cx="236" cy="118" r="3" fill="#E3AE52" opacity="0.7"/>' +
         mono +
       '</svg></div>';
     }
 
     if (vis.kind === 'khurdan') {
-      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      return open +
         '<defs>' +
-          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#07182b"/><stop offset="100%" stop-color="#0d3459"/></linearGradient>' +
-          '<radialGradient id="' + id + 'gl" cx="65%" cy="40%" r="55%"><stop offset="0%" stop-color="#06b6d4" stop-opacity="0.32"/><stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2E241C"/><stop offset="100%" stop-color="#5A3E2A"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="65%" cy="40%" r="55%"><stop offset="0%" stop-color="#D9A64A" stop-opacity="0.32"/><stop offset="100%" stop-color="#D9A64A" stop-opacity="0"/></radialGradient>' +
         '</defs>' +
         '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
         '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
         '<g fill="none" stroke-linecap="round">' +
-          '<path d="M24 128 C96 128, 118 54, 210 54 L296 54" stroke="rgba(34,211,238,0.45)" stroke-width="2"/>' +
-          '<path d="M24 142 C110 142, 134 78, 224 78 L296 78" stroke="rgba(96,165,250,0.32)" stroke-width="1.5"/>' +
-          '<path d="M24 108 C88 108, 110 102, 296 102" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>' +
+          '<path d="M24 128 C96 128, 118 54, 210 54 L296 54" stroke="rgba(227,174,82,0.55)" stroke-width="2"/>' +
+          '<path d="M24 142 C110 142, 134 78, 224 78 L296 78" stroke="rgba(169,220,195,0.38)" stroke-width="1.5"/>' +
+          '<path d="M24 108 C88 108, 110 102, 296 102" stroke="rgba(246,243,236,0.14)" stroke-width="1"/>' +
         '</g>' +
-        '<circle cx="136" cy="92" r="6" fill="#07182b" stroke="#22d3ee" stroke-width="2"/>' +
-        '<circle cx="210" cy="54" r="5" fill="#22d3ee"/>' +
-        '<circle cx="224" cy="78" r="4" fill="#60a5fa"/>' +
+        '<circle cx="136" cy="92" r="6" fill="#2E241C" stroke="#E3AE52" stroke-width="2"/>' +
+        '<circle cx="210" cy="54" r="5" fill="#E3AE52"/>' +
+        '<circle cx="224" cy="78" r="4" fill="#A9DCC3"/>' +
         mono +
       '</svg></div>';
     }
 
-    return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    return open +
       '<defs>' +
-        '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1220"/><stop offset="100%" stop-color="#172542"/></linearGradient>' +
-        '<radialGradient id="' + id + 'gl" cx="35%" cy="30%" r="60%"><stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>' +
+        '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1B2723"/><stop offset="100%" stop-color="#33443C"/></linearGradient>' +
+        '<radialGradient id="' + id + 'gl" cx="35%" cy="30%" r="60%"><stop offset="0%" stop-color="#A9DCC3" stop-opacity="0.22"/><stop offset="100%" stop-color="#A9DCC3" stop-opacity="0"/></radialGradient>' +
       '</defs>' +
       '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
       '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
-      '<g stroke="rgba(255,255,255,0.06)" stroke-width="1">' +
+      '<g stroke="rgba(246,243,236,0.06)" stroke-width="1">' +
         '<line x1="0" y1="60" x2="320" y2="60"/><line x1="0" y1="120" x2="320" y2="120"/>' +
         '<line x1="106" y1="0" x2="106" y2="180"/><line x1="214" y1="0" x2="214" y2="180"/>' +
       '</g>' +
-      '<rect x="106" y="42" width="108" height="96" rx="8" fill="rgba(15,23,42,0.55)" stroke="rgba(147,197,253,0.3)" stroke-width="1"/>' +
-      '<rect x="122" y="58" width="52" height="6" rx="3" fill="rgba(255,255,255,0.28)"/>' +
-      '<rect x="122" y="72" width="76" height="5" rx="2.5" fill="rgba(147,197,253,0.25)"/>' +
-      '<rect x="122" y="84" width="64" height="5" rx="2.5" fill="rgba(255,255,255,0.14)"/>' +
-      '<rect x="122" y="102" width="76" height="20" rx="5" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.38)" stroke-width="1"/>' +
+      '<rect x="106" y="42" width="108" height="96" rx="9" fill="rgba(8,20,15,0.48)" stroke="rgba(211,231,220,0.30)" stroke-width="1"/>' +
+      '<rect x="122" y="58" width="52" height="6" rx="3" fill="rgba(246,243,236,0.32)"/>' +
+      '<rect x="122" y="72" width="76" height="5" rx="2.5" fill="rgba(169,220,195,0.30)"/>' +
+      '<rect x="122" y="84" width="64" height="5" rx="2.5" fill="rgba(246,243,236,0.16)"/>' +
+      '<rect x="122" y="102" width="76" height="20" rx="5" fill="rgba(198,138,43,0.26)" stroke="rgba(227,174,82,0.42)" stroke-width="1"/>' +
       mono +
     '</svg></div>';
   }
@@ -357,21 +359,21 @@
   function renderEmptyStateSvg(isFiltered) {
     if (isFiltered) {
       return '<svg class="empty-illus" width="84" height="64" viewBox="0 0 84 64" fill="none" aria-hidden="true">' +
-        '<rect x="10" y="10" width="52" height="38" rx="6" fill="#f4f4f5" stroke="#d4d4d8" stroke-width="1.2"/>' +
-        '<line x1="20" y1="22" x2="48" y2="22" stroke="#d4d4d8" stroke-width="2" stroke-linecap="round"/>' +
-        '<line x1="20" y1="30" x2="38" y2="30" stroke="#e4e4e7" stroke-width="2" stroke-linecap="round"/>' +
-        '<circle cx="58" cy="40" r="13" fill="#ffffff" stroke="#a1a1aa" stroke-width="1.5"/>' +
-        '<line x1="67.5" y1="49.5" x2="75" y2="57" stroke="#71717a" stroke-width="2" stroke-linecap="round"/>' +
-        '<line x1="54" y1="36" x2="62" y2="44" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round"/>' +
-        '<line x1="62" y1="36" x2="54" y2="44" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<rect class="ei-soft" x="10" y="10" width="52" height="38" rx="6" stroke-width="1.2"/>' +
+        '<line class="ei-line" x1="20" y1="22" x2="48" y2="22" stroke-width="2" stroke-linecap="round"/>' +
+        '<line class="ei-line2" x1="20" y1="30" x2="38" y2="30" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle class="ei-card" cx="58" cy="40" r="13" stroke-width="1.5"/>' +
+        '<line class="ei-ink" x1="67.5" y1="49.5" x2="75" y2="57" stroke-width="2" stroke-linecap="round"/>' +
+        '<line class="ei-muted" x1="54" y1="36" x2="62" y2="44" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<line class="ei-muted" x1="62" y1="36" x2="54" y2="44" stroke-width="1.5" stroke-linecap="round"/>' +
       '</svg>';
     }
     return '<svg class="empty-illus" width="88" height="66" viewBox="0 0 88 66" fill="none" aria-hidden="true">' +
-      '<rect x="12" y="12" width="64" height="42" rx="7" fill="#f4f4f5" stroke="#d4d4d8" stroke-width="1.2"/>' +
-      '<rect x="20" y="20" width="48" height="26" rx="4" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>' +
-      '<circle cx="44" cy="33" r="9" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>' +
-      '<path d="M42 29.5l6 3.5-6 3.5v-7z" fill="#2563eb"/>' +
-      '<line x1="24" y1="60" x2="64" y2="60" stroke="#e4e4e7" stroke-width="2" stroke-linecap="round"/>' +
+      '<rect class="ei-soft" x="12" y="12" width="64" height="42" rx="7" stroke-width="1.2"/>' +
+      '<rect class="ei-card" x="20" y="20" width="48" height="26" rx="4" stroke-width="1"/>' +
+      '<circle class="ei-accent-soft" cx="44" cy="33" r="9" stroke-width="1.2"/>' +
+      '<path class="ei-accent" d="M42 29.5l6 3.5-6 3.5v-7z"/>' +
+      '<line class="ei-line2" x1="24" y1="60" x2="64" y2="60" stroke-width="2" stroke-linecap="round"/>' +
     '</svg>';
   }
 
@@ -957,10 +959,11 @@
     mainEl.innerHTML =
       '<div class="auth-split">' + showcaseHtml +
         '<section class="auth-panel">' +
+          themeToggleHtml('theme-toggle-auth') +
           '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар · Сургалтын сан</span></div>' +
-          '<div class="auth-box"><div class="auth-form-stage">' + formHtml + '</div>' +
+          '<div class="auth-box"><div class="auth-card"><div class="auth-form-stage">' + formHtml + '</div>' +
             '<div class="auth-footer-row"><span>ТЦҮЗГ · Цахим сургалт</span><button type="button" class="auth-staff-link" id="btnStaffGate">Ажилтны нэвтрэх →</button></div>' +
-          '</div>' +
+          '</div></div>' +
         '</section>' +
       '</div>';
 
@@ -1173,6 +1176,13 @@
           '</div>' +
         '</div>' +
         overviewRightHtml +
+        '<div class="overview-stats' + (allDone ? ' is-complete' : '') + '">' +
+          '<div class="overview-stats-top"><span class="overview-label">Дууссан хичээл</span>' +
+            '<span class="overview-stats-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span></div>' +
+          '<div class="overview-stats-val tnum">' + doneCount + '<span class="overview-stats-den"> / ' + totalCount + '</span></div>' +
+          '<div class="overview-stats-bar" aria-hidden="true"><span style="width:' + overallPct + '%"></span></div>' +
+          '<div class="overview-sub tnum">' + (totalCount === 0 ? 'Хичээл хүлээгдэж байна' : (allDone ? 'Бүх хичээл дууссан' : ('Үлдсэн ' + Math.max(0, totalCount - doneCount) + ' хичээл · ' + formatShortMinutesMs(totalSpentMs)))) + '</div>' +
+        '</div>' +
       '</section>';
 
     const gridHtml = filtered.length
@@ -2282,6 +2292,62 @@
       closeModal(); await loadPortalData(true); toast(isEdit ? 'Хичээл шинэчлэгдлээ' : 'Шинэ хичээл нэмэгдлээ', 'ok'); renderAdmin();
     };
   }
+
+
+  // ====== v17 — Цайвар / Харанхуй горим ======
+  const THEME_KEY = 'surgalt_theme';
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+  function syncThemeControls() {
+    const dark = currentTheme() === 'dark';
+    const label = dark ? 'Цайвар горим' : 'Харанхуй горим';
+    document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      btn.setAttribute('aria-pressed', String(dark));
+    });
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0D1411' : '#F6F3EC');
+  }
+  function setTheme(theme, persist) {
+    const root = document.documentElement;
+    root.classList.add('theme-anim');
+    root.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+    if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch (_) {} }
+    syncThemeControls();
+    window.clearTimeout(setTheme._t);
+    setTheme._t = window.setTimeout(() => root.classList.remove('theme-anim'), 420);
+  }
+  function themeToggleHtml(extraCls) {
+    const dark = currentTheme() === 'dark';
+    const label = dark ? 'Цайвар горим' : 'Харанхуй горим';
+    return '<button type="button" class="theme-toggle ' + (extraCls || '') + '" data-theme-toggle aria-label="' + label + '" title="' + label + '" aria-pressed="' + dark + '">' +
+      '<svg class="theme-ico theme-ico-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>' +
+      '<svg class="theme-ico theme-ico-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>' +
+      (extraCls && extraCls.indexOf('theme-toggle-auth') !== -1 ? '<span class="theme-toggle-text">' + label + '</span>' : '') +
+    '</button>';
+  }
+  document.addEventListener('click', e => {
+    const btn = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
+    if (!btn) return;
+    e.preventDefault();
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+    const txt = btn.querySelector('.theme-toggle-text');
+    if (txt) txt.textContent = currentTheme() === 'dark' ? 'Цайвар горим' : 'Харанхуй горим';
+  });
+  try {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSys = ev => {
+      let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch (_) {}
+      if (saved !== 'dark' && saved !== 'light') setTheme(ev.matches ? 'dark' : 'light', false);
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onSys); else if (mq.addListener) mq.addListener(onSys);
+  } catch (_) {}
+  window.addEventListener('storage', e => {
+    if (e.key === THEME_KEY && (e.newValue === 'dark' || e.newValue === 'light')) setTheme(e.newValue, false);
+  });
+  syncThemeControls();
 
   async function init() {
     window.addEventListener('hashchange', renderRoute);

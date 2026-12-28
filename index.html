@@ -5,9 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Сургалтын сан · Төрийн цахим үйлчилгээний зохицуулалтын газар</title>
 <meta name="description" content="Төрийн цахим үйлчилгээний зохицуулалтын газар — Цахим ур чадварын видео сургалтын платформ.">
-<meta name="theme-color" content="#09090b">
+<meta name="theme-color" content="#F6F3EC">
+<script>
+/* v17 — paint-аас өмнө хадгалсан / системийн горимыг тохируулна (анивчилтгүй) */
+(function () {
+  var t = null;
+  try { t = localStorage.getItem('surgalt_theme'); } catch (e) {}
+  if (t !== 'dark' && t !== 'light') {
+    t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <a class="skip-link" href="#main">Үндсэн агуулга руу очих</a>
@@ -23,7 +34,13 @@
       </a>
       <nav class="topbar-nav" id="topNav" aria-label="Үндсэн цэс"></nav>
     </div>
-    <div class="topbar-right" id="topRight"></div>
+    <div class="topbar-actions">
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Харанхуй горим" title="Харанхуй горим">
+        <svg class="theme-ico theme-ico-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>
+        <svg class="theme-ico theme-ico-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+      </button>
+      <div class="topbar-right" id="topRight"></div>
+    </div>
   </div>
 </header>
 
@@ -51,6 +68,6 @@
 
 <script src="config.js?v=3"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
