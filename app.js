@@ -2,47 +2,58 @@
   'use strict';
 
   const CFG = window.SITE_CONFIG || {};
-  const SMS = window.SMS_CONFIG || { mode: 'demo', provider: 'none', edgeFunctionUrl: '', resendSeconds: 60 };
+  const SMS = window.SMS_CONFIG || { mode: 'email', provider: 'supabase', resendSeconds: 60 };
   const STORAGE_KEY = 'ttsuzg_training_session_v1';
-  const CATEGORIES = ['Бүгд', 'Иргэдэд', 'Аж ахуйн нэгжид', 'Төрийн албан хаагчдад'];
+  const PENDING_KEY = 'ttsuzg_pending_profile_v1';
+  const VIDEO_BUCKET = 'training-videos';
+  const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+  const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
 
   const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true }
   });
 
   const state = {
+    authUser: null,
     phoneSession: loadPhoneSession(),
     adminUser: null,
     isAdmin: false,
     systems: [],
     questions: [],
+    activityMap: {}, // system_id -> { spent_ms, watched_pct, last_position, completed_at, updated_at }
     loadedData: false,
-    // Catalog filters
+    // Catalog
     search: '',
     category: 'Бүгд',
-    watchFilter: 'all', // 'all' | 'unwatched' | 'watched'
-    // OTP UI state
-    otpStep: 'phone', // 'phone' | 'code'
-    otpPhone: '',
+    // Gate / OTP
+    gateTab: 'login', // 'login' | 'register'
+    otpStep: 'form',  // 'form' | 'code'
     otpName: '',
+    otpPhone: '',
+    otpEmail: '',
+    otpConsent: true,
+    otpError: '',
     otpNameError: '',
     otpPhoneError: '',
-    otpEmail: '',
     otpEmailError: '',
-    otpDemoCode: '',
-    otpError: '',
-    otpSuccess: false,
     otpBusy: false,
     otpResendLeft: 0,
     otpTimerId: null,
-    // Admin UI state
-    adminTab: 'systems', // 'systems' | 'questions'
-    adminQFilter: 'all', // 'all' | 'unanswered' | 'answered'
-    adminQSystem: 'all'
+    // Admin
+    adminTab: 'systems', // 'systems' | 'questions' | 'report'
+    adminQFilter: 'all',
+    adminQSystem: 'all',
+    reportPreset: '30d', // '7d' | '30d' | 'all' | 'custom'
+    reportFrom: ubDateStr(-29),
+    reportUntil: ubDateStr(0),
+    // Route cleanup
+    cleanup: () => {},
+    routeVersion: 0
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const mainEl = $('#main');
+  const navEl = $('#nav');
   const modalRoot = $('#modalRoot');
   const toastHost = $('#toastHost');
 
@@ -53,15 +64,80 @@
     }[c]));
   }
 
+  function ubNowMs() {
+    return Date.now() + 8 * 3600 * 1000;
+  }
+
+  function ubDateStr(offsetDays = 0) {
+    return new Date(ubNowMs() + offsetDays * 86400000).toISOString().slice(0, 10);
+  }
+
+  function formatUbDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+
+  function formatDurationMs(ms) {
+    const n = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const h = Math.floor(n / 3600);
+    const m = Math.floor(n / 60) % 60;
+    const s = n % 60;
+    return h + ' цаг ' + m + ' мин ' + s + ' сек';
+  }
+
+  function cleanDigits(val) {
+    return String(val || '').replace(/\D+/g, '').slice(0, 8);
+  }
+
+  function validName(n) {
+    const s = String(n || '').trim().replace(/\s+/g, ' ');
+    return s.length >= 2 && s.length <= 80;
+  }
+
+  function validEmail(e) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
+  }
+
+  function maskPhone(d) {
+    const s = cleanDigits(d);
+    if (s.length < 4) return s;
+    return s.slice(0, 2) + '****' + s.slice(-2);
+  }
+
+  function slugify(str) {
+    const map = {
+      а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'j',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',
+      н:'n',о:'o',ө:'u',п:'p',р:'r',с:'s',т:'t',у:'u',ү:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',
+      ш:'sh',щ:'sh',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'
+    };
+    return String(str || '').toLowerCase()
+      .split('').map(c => (c in map ? map[c] : c)).join('')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || ('sys-' + Date.now().toString(36));
+  }
+
+  function toast(msg, type = 'info') {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : '');
+    el.textContent = msg;
+    toastHost.appendChild(el);
+    setTimeout(() => el.remove(), 3600);
+  }
+
   function loadPhoneSession() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const obj = JSON.parse(raw);
-      if (obj && obj.phone && String(obj.name || '').trim().length >= 2 &&
-          (obj.session_token || (obj.method === 'email' && obj.user_id))) return obj;
-    } catch (_) {}
-    return null;
+      if (obj && obj.expires_at && Date.parse(obj.expires_at) < Date.now()) {
+        localStorage.removeItem(STORAGE_KEY);
+        return null;
+      }
+      return obj;
+    } catch (_) {
+      return null;
+    }
   }
 
   function savePhoneSession(sess) {
@@ -72,1428 +148,60 @@
     } catch (_) {}
   }
 
-  function formatPhoneInput(val) {
-    const d = String(val || '').replace(/\D/g, '').slice(0, 8);
-    return d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : d;
-  }
-
-  function cleanDigits(val) {
-    return String(val || '').replace(/\D/g, '');
-  }
-
-  function formatDate(iso) {
-    if (!iso) return '';
+  function savePendingProfile(p) {
     try {
-      const d = new Date(iso);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      return y + '.' + m + '.' + day + ' ' + hh + ':' + mm;
+      if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (_) {}
+  }
+
+  function loadPendingProfile() {
+    try {
+      const raw = localStorage.getItem(PENDING_KEY);
+      return raw ? JSON.parse(raw) : null;
     } catch (_) {
-      return '';
+      return null;
     }
   }
 
-  let toastTimer = null;
-  function toast(msg, type = 'info') {
-    clearTimeout(toastTimer);
-    toastHost.innerHTML = '';
-    const el = document.createElement('div');
-    el.className = 'toast' + (type === 'ok' ? ' ok' : type === 'err' ? ' err' : '');
-    el.textContent = msg;
-    toastHost.appendChild(el);
-    toastTimer = setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transform = 'translateY(6px)';
-      el.style.transition = 'opacity .2s, transform .2s';
-      setTimeout(() => { if (el.parentNode) el.remove(); }, 220);
-    }, 3000);
-  }
-
-  function validName(n) {
-    return String(n || '').trim().length >= 2;
-  }
-
-  const PENDING_KEY = 'ttsuzg_training_email_pending_v1';
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-  function maskPhone(d) {
-    d = String(d || '').replace(/\D/g, '');
-    return d.length === 8 ? d.slice(0, 4) + '-**' + d.slice(6) : d;
-  }
-  function validEmail(e) {
-    return EMAIL_RE.test(String(e || '').trim());
-  }
   function roleOf(user) {
-    return user && user.app_metadata ? user.app_metadata.role : null;
+    return (user && user.app_metadata && user.app_metadata.role) || '';
   }
+
   function isStaffUser(user) {
     const r = roleOf(user);
     return r === 'admin' || r === 'staff';
   }
-  function savePendingProfile(p) {
-    try { if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p)); else localStorage.removeItem(PENDING_KEY); } catch (_) {}
-  }
-  function loadPendingProfile() {
-    try { const o = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); return o && typeof o === 'object' ? o : null; } catch (_) { return null; }
-  }
 
-  // Build the portal session for a verified email-OTP user from Supabase Auth user + saved profile.
-  function emailSessionFromUser(user, hint) {
-    if (!user || isStaffUser(user)) return null;
-    if (!user.email_confirmed_at && !user.confirmed_at) return null;
-    const meta = user.user_metadata || {};
-    const pend = loadPendingProfile() || {};
-    const sameEmail = pend.email && user.email && pend.email.toLowerCase() === String(user.email).toLowerCase();
-    const h = hint || {};
-    const name = String(h.name || (sameEmail && pend.name) || meta.full_name || '').trim();
-    let phone = String(h.phone || (sameEmail && pend.phone) || meta.phone || '').replace(/\D/g, '');
-    if (phone.length !== 8) phone = '';
-    if (name.length < 2 || !phone) return { incomplete: true, user };
-    return {
-      method: 'email',
-      user_id: user.id,
-      email: user.email || '',
-      name: name,
-      phone: phone,
-      phone_masked: maskPhone(phone),
-      verified_at: new Date().toISOString()
-    };
-  }
-
-  // After email verification (6-digit code or magic-link redirect): persist profile to user_metadata + localStorage.
-  async function completeEmailLogin(user, hint) {
-    let sess = emailSessionFromUser(user, hint);
-    if (!sess) return false;
-    if (sess.incomplete) {
-      state.otpError = 'Таны бүртгэлийн нэр, утасны дугаар олдсонгүй. Мэдээллээ дахин оруулж баталгаажуулна уу.';
-      state.otpStep = 'phone';
-      try { await sb.auth.signOut(); } catch (_) {}
-      return false;
-    }
-    const meta = user.user_metadata || {};
-    if (meta.full_name !== sess.name || String(meta.phone || '') !== sess.phone) {
-      try { await sb.auth.updateUser({ data: { full_name: sess.name, phone: sess.phone } }); } catch (_) {}
-    }
-    savePhoneSession(sess);
-    savePendingProfile(null);
-    return true;
+  function hasPortalAccess() {
+    return Boolean(state.isAdmin || state.phoneSession);
   }
 
   function authErrorMessage(err) {
-    const code = (err && (err.code || err.error_code)) || '';
-    const msg = String((err && err.message) || err || '');
-    if (code === 'over_email_send_rate_limit' || /rate limit/i.test(msg)) {
-      return 'Имэйл илгээх хязгаар хэтэрсэн байна. Хэсэг хугацааны дараа дахин оролдоно уу.';
+    const m = String((err && err.message) || err || '');
+    if (/rate limit|too many|security purposes|over_email_send_rate_limit/i.test(m)) {
+      return 'Хэт олон хүсэлт илгээгдлээ. 60 секунд хүлээгээд дахин оролдоно уу.';
     }
-    if (/security purposes|only request this after/i.test(msg)) {
-      return 'Хэсэг хугацааны дараа дахин код хүснэ үү.';
+    if (/invalid.*otp|token.*expired|otp_expired|token has expired|invalid token/i.test(m)) {
+      return 'Баталгаажуулах код буруу эсвэл хугацаа нь дууссан байна. Шинэ код аваад дахин оролдоно уу.';
     }
-    if (code === 'email_address_not_authorized' || /not authorized/i.test(msg)) {
-      return 'Энэ имэйл хаяг руу баталгаажуулах имэйл илгээх боломжгүй байна. Өөр имэйл ашиглах эсвэл админд хандана уу.';
-    }
-    if (code === 'email_address_invalid' || /invalid.*email|email.*invalid/i.test(msg)) {
-      return 'Имэйл хаяг буруу байна. Зөв имэйл хаяг оруулна уу.';
-    }
-    if (/signups not allowed|signup.*disabled/i.test(msg)) {
-      return 'Шинэ бүртгэл үүсгэх боломжгүй байна. Админд хандана уу.';
-    }
-    if (/failed to fetch|network/i.test(msg)) return 'Сүлжээний холболт тасарсан байна. Дахин оролдоно уу.';
-    return msg || 'Алдаа гарлаа';
-  }
-
-  function hasPortalAccess() {
-    return Boolean(state.phoneSession || state.isAdmin);
-  }
-
-  function slugify(str) {
-    const map = {
-      'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'j','з':'z','и':'i','й':'i',
-      'к':'k','л':'l','м':'m','н':'n','о':'o','ө':'u','п':'p','р':'r','с':'s','т':'t','у':'u',
-      'ү':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'sh','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'
-    };
-    const out = String(str || '').toLowerCase().split('').map(ch => map[ch] !== undefined ? map[ch] : ch).join('')
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return out || ('system-' + Date.now().toString(36));
-  }
-
-  // ---------- System SVG Icons ----------
-  function systemIconSvg(key) {
-    const svgs = {
-      emongolia: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v6c0 5.25 3.84 10.16 9 11 5.16-.84 9-5.75 9-11V7l-9-5z"/><path d="M9 12l2 2 4-4"/></svg>',
-      hurdan: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
-      ebusiness: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg>',
-      ebarimt: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18l-3-2-3 2-2-2-2 2-3-2-3 2V3z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
-      gsign: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>',
-      egovmail: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M22 6l-10 7L2 6"/></svg>',
-      globe: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>'
-    };
-    return svgs[key] || svgs.globe;
+    if (/invalid email/i.test(m)) return 'Имэйл хаягаа зөв оруулна уу.';
+    if (/network|fetch|503|failed to fetch/i.test(m)) return 'Сүлжээний холболт түр саатлаа. Хэдэн секундийн дараа дахин оролдоно уу.';
+    return m || 'Алдаа гарлаа. Дахин оролдоно уу.';
   }
 
   function parseVideoSource(url) {
     const raw = String(url || '').trim();
-    if (!raw) return { kind: 'video', src: 'assets/sample-intro.mp4', label: 'Видео' };
-    // YouTube watch / short / youtu.be / embed
-    const ytMatch = raw.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    if (!raw) return { kind: 'none', src: '' };
+    const ytMatch = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
     if (ytMatch) {
       return {
-        kind: 'iframe',
-        src: 'https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0&modestbranding=1',
-        label: 'YouTube',
-        badgeClass: 'tag-yt'
+        kind: 'youtube',
+        id: ytMatch[1],
+        src: 'https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0&modestbranding=1'
       };
     }
-    // Vimeo
-    const vmMatch = raw.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-    if (vmMatch) {
-      return {
-        kind: 'iframe',
-        src: 'https://player.vimeo.com/video/' + vmMatch[1],
-        label: 'Vimeo',
-        badgeClass: 'tag-mp4'
-      };
-    }
-    return { kind: 'video', src: raw, label: 'Видео', badgeClass: 'tag-mp4' };
-  }
-
-  // ---------- Data Loading ----------
-  async function loadPortalData(force = false) {
-    if (state.loadedData && !force) return;
-    const [sysRes, qRes] = await Promise.all([
-      sb.from('training_systems').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
-      sb.from('training_questions').select('*').order('created_at', { ascending: false })
-    ]);
-    if (sysRes.error) throw sysRes.error;
-    if (qRes.error) throw qRes.error;
-    state.systems = sysRes.data || [];
-    state.questions = qRes.data || [];
-    state.loadedData = true;
-    updateHeader();
-  }
-
-  async function syncAdminSession() {
-    const { data } = await sb.auth.getSession();
-    const user = data && data.session ? data.session.user : null;
-    const role = user && user.app_metadata ? user.app_metadata.role : null;
-    state.adminUser = user;
-    state.isAdmin = Boolean(user && (role === 'admin' || role === 'staff'));
-    if (user && !state.isAdmin) {
-      const same = state.phoneSession && state.phoneSession.method === 'email' && state.phoneSession.user_id === user.id;
-      if (!same) {
-        const sess = emailSessionFromUser(user);
-        if (sess && !sess.incomplete) {
-          await completeEmailLogin(user);
-        } else if (state.phoneSession && state.phoneSession.method === 'email') {
-          savePhoneSession(null);
-        }
-      }
-    } else if (!user && state.phoneSession && state.phoneSession.method === 'email') {
-      // email session expired or signed out elsewhere
-      savePhoneSession(null);
-    }
-    updateHeader();
-  }
-
-  // ---------- Header & Navigation ----------
-  function updateHeader() {
-    const navCatalog = $('#navCatalog');
-    const navAdmin = $('#navAdmin');
-    const navSep = $('#navSep');
-    const navUserPill = $('#navUserPill');
-    const navAdminLogin = $('#navAdminLogin');
-    const navLogout = $('#navLogout');
-    const navUnanswered = $('#navUnanswered');
-
-    document.body.classList.toggle('is-gate', !hasPortalAccess());
-    const route = parseRoute();
-    navCatalog.classList.toggle('on', route.name === 'catalog' || route.name === 'system');
-    navAdmin.classList.toggle('on', route.name === 'admin');
-
-    navAdmin.hidden = !state.isAdmin;
-    const unanswered = state.questions.filter(q => !q.admin_reply).length;
-    if (state.isAdmin && unanswered > 0) {
-      navUnanswered.hidden = false;
-      navUnanswered.textContent = String(unanswered);
-    } else {
-      navUnanswered.hidden = true;
-    }
-
-    if (hasPortalAccess()) {
-      navSep.hidden = false;
-      navUserPill.hidden = false;
-      navLogout.hidden = false;
-      if (state.isAdmin) {
-        navUserPill.className = 'user-pill is-admin';
-        navUserPill.innerHTML = '<span class="dot">А</span><span>Админ' + (state.phoneSession ? ' <span class="up-ph">· ' + esc(state.phoneSession.phone_masked) + '</span>' : '') + '</span>';
-        navAdminLogin.hidden = true;
-      } else {
-        navUserPill.className = 'user-pill';
-        navUserPill.innerHTML = '<span class="dot">' + esc(initialsOf(state.phoneSession.name)) + '</span><span>' + esc(state.phoneSession.name) + ' <span class="up-ph">· ' + esc(state.phoneSession.phone_masked) + '</span></span>';
-        navAdminLogin.hidden = false;
-      }
-    } else {
-      navSep.hidden = true;
-      navUserPill.hidden = true;
-      navLogout.hidden = true;
-      navAdminLogin.hidden = false;
-    }
-  }
-
-  // ---------- Routing ----------
-  function parseRoute() {
-    const raw = (location.hash || '#/').replace(/^#/, '');
-    if (raw.startsWith('/system/')) {
-      return { name: 'system', slug: decodeURIComponent(raw.slice('/system/'.length).split('?')[0]) };
-    }
-    if (raw.startsWith('/admin')) {
-      return { name: 'admin' };
-    }
-    return { name: 'catalog' };
-  }
-
-  async function renderRoute() {
-    closeMobileNav();
-    updateHeader();
-
-    if (!hasPortalAccess()) {
-      renderOtpGate();
-      return;
-    }
-
-    try {
-      if (!state.loadedData) {
-        mainEl.innerHTML = '<div class="loading-box"><div class="skel skel-hero"></div><div class="skel-grid"><div class="skel skel-card"></div><div class="skel skel-card"></div><div class="skel skel-card"></div></div></div>';
-        await loadPortalData();
-      }
-    } catch (e) {
-      mainEl.innerHTML = '<div class="empty-box"><h3>Өгөгдөл ачаалахад алдаа гарлаа</h3><p>' + esc(e.message || e) + '</p></div>';
-      return;
-    }
-
-    const route = parseRoute();
-    if (route.name === 'admin') {
-      if (!state.isAdmin) {
-        toast('Админ эрхээр нэвтэрнэ үү', 'err');
-        openAdminLoginModal();
-        location.hash = '#/';
-        return;
-      }
-      renderAdmin();
-    } else if (route.name === 'system') {
-      renderSystemWatch(route.slug);
-    } else {
-      renderCatalog();
-    }
-    updateHeader();
-  }
-
-  // ---------- OTP Login Gate ----------
-  function startResendTimer(sec) {
-    clearInterval(state.otpTimerId);
-    state.otpResendLeft = sec;
-    state.otpTimerId = setInterval(() => {
-      state.otpResendLeft = Math.max(0, state.otpResendLeft - 1);
-      const btn = $('#otpResendBtn');
-      if (btn) {
-        if (state.otpResendLeft > 0) {
-          btn.disabled = true;
-          btn.textContent = 'Дахин код авах (' + state.otpResendLeft + ' сек)';
-        } else {
-          btn.disabled = false;
-          btn.textContent = 'Шинэ код авах';
-        }
-      }
-      if (state.otpResendLeft <= 0) clearInterval(state.otpTimerId);
-    }, 1000);
-  }
-
-  // ---------- Email OTP (Supabase Auth built-in mailer) ----------
-  function portalRedirectUrl() {
-    return window.location.origin + window.location.pathname;
-  }
-
-  async function requestEmailOtp(resend) {
-    state.otpBusy = true;
-    state.otpError = '';
-    renderOtpGate();
-
-    const email = String(state.otpEmail || '').trim().toLowerCase();
-    const name = String(state.otpName || '').trim().replace(/\s+/g, ' ');
-    const phone = cleanDigits(state.otpPhone);
-    try {
-      const { error } = await sb.auth.signInWithOtp({
-        email: email,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: portalRedirectUrl(),
-          data: { full_name: name, phone: phone }
-        }
-      });
-      if (error) throw error;
-      savePendingProfile({ email: email, name: name, phone: phone, at: Date.now() });
-      state.otpEmail = email;
-      state.otpName = name;
-      state.otpPhone = phone;
-      state.otpDemoCode = '';
-      state.otpStep = 'code';
-      state.otpError = '';
-      startResendTimer(SMS.resendSeconds || 60);
-      if (resend) toast('Баталгаажуулах имэйлийг дахин илгээлээ', 'ok');
-    } catch (e) {
-      state.otpError = authErrorMessage(e) || 'Баталгаажуулах имэйл илгээхэд алдаа гарлаа';
-    } finally {
-      state.otpBusy = false;
-      renderOtpGate();
-      if (state.otpStep === 'code') {
-        const firstBox = $('.otp-digit');
-        if (firstBox) firstBox.focus();
-      }
-    }
-  }
-
-  async function finishEmailLogin(user) {
-    const okLogin = await completeEmailLogin(user);
-    clearInterval(state.otpTimerId);
-    state.otpBusy = false;
-    if (!okLogin) { renderOtpGate(); return; }
-    state.otpSuccess = true;
-    state.otpError = '';
-    renderOtpGate();
-    toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
-    setTimeout(async () => {
-      state.otpSuccess = false;
-      state.otpStep = 'phone';
-      state.otpDemoCode = '';
-      await loadPortalData(true);
-      renderRoute();
-    }, 650);
-  }
-
-  function showOtpVerifyError(msg) {
-    state.otpError = msg;
-    state.otpBusy = false;
-    renderOtpGate();
-    const boxes = $('#otpBoxes');
-    if (boxes) {
-      boxes.classList.add('shake');
-      setTimeout(() => boxes.classList.remove('shake'), 480);
-    }
-    const first = $('.otp-digit');
-    if (first) first.focus();
-  }
-
-  // Verify a pasted confirmation / magic link (the email currently contains a link, not a code).
-  async function verifyEmailLink(link) {
-    let tokenHash = '', type = '';
-    try {
-      const u = new URL(link);
-      tokenHash = u.searchParams.get('token') || u.searchParams.get('token_hash') || '';
-      type = u.searchParams.get('type') || '';
-      if (!tokenHash && u.hash) {
-        const hp = new URLSearchParams(u.hash.replace(/^#/, ''));
-        tokenHash = hp.get('token') || hp.get('token_hash') || '';
-        type = type || hp.get('type') || '';
-      }
-    } catch (_) {}
-    if (!tokenHash) {
-      showOtpVerifyError('Имэйл дээрх холбоосыг таньж чадсангүй. Имэйл дэх товчийг дарах эсвэл 6 оронтой кодоо оруулна уу.');
-      return;
-    }
-    const types = [type, 'email', 'signup', 'magiclink'].filter((t, i, arr) => t && arr.indexOf(t) === i);
-    let lastErr = null;
-    for (const t of types) {
-      const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: t });
-      if (!error && data && data.user) { await finishEmailLogin(data.user); return; }
-      lastErr = error;
-    }
-    showOtpVerifyError(/expired|invalid/i.test(String(lastErr && lastErr.message))
-      ? 'Холбоосын хугацаа дууссан эсвэл аль хэдийн ашиглагдсан байна. «Шинэ код авах» дарж дахин имэйл авна уу.'
-      : authErrorMessage(lastErr));
-  }
-
-  async function verifyEmailOtpCode(code) {
-    if (state.otpBusy) return;
-    if (!validName(state.otpName)) {
-      state.otpStep = 'phone';
-      state.otpNameError = NAME_ERR;
-      state.otpError = '';
-      renderOtpGate();
-      const n = $('#otpNameInput'); if (n) n.focus();
-      return;
-    }
-    state.otpBusy = true;
-    state.otpError = '';
-    const submitBtn = $('#otpVerifyBtn');
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Шалгаж байна…'; }
-
-    try {
-      const email = String(state.otpEmail || '').trim().toLowerCase();
-      let result = await sb.auth.verifyOtp({ email: email, token: code, type: 'email' });
-      if (result.error) {
-        // First-time sign-ups receive a "Confirm signup" email; its code verifies with type 'signup'.
-        const second = await sb.auth.verifyOtp({ email: email, token: code, type: 'signup' });
-        if (!second.error) result = second;
-      }
-      if (result.error || !result.data || !result.data.user) {
-        const m = String(result.error && result.error.message || '');
-        showOtpVerifyError(/expired|invalid/i.test(m)
-          ? 'Баталгаажуулах код буруу эсвэл хугацаа дууссан байна. Имэйл дээрх товчийг дарсан бол шууд нэвтэрнэ; эсвэл «Шинэ код авах» дарна уу.'
-          : authErrorMessage(result.error));
-        return;
-      }
-      await finishEmailLogin(result.data.user);
-    } catch (e) {
-      state.otpError = authErrorMessage(e) || 'Шалгахад алдаа гарлаа';
-      state.otpBusy = false;
-      renderOtpGate();
-    }
-  }
-
-  const NAME_ERR = 'Овог, нэрээ заавал оруулна уу (дор хаяж 2 тэмдэгт).';
-  const PHONE_ERR = '8 оронтой утасны дугаар оруулна уу (жнь: 9911-2233).';
-  const EMAIL_ERR = 'Зөв имэйл хаяг оруулна уу (жнь: name@example.com).';
-
-  const SHOWCASE_SYSTEMS = [
-    { id: '_em', slug: 'e-mongolia', title: 'E-Mongolia', icon: 'emongolia', duration: '06:40' },
-    { id: '_hu', slug: 'hurdan', title: 'ХУРДАН', icon: 'hurdan', duration: '08:15' },
-    { id: '_gs', slug: 'gsign', title: 'Тоон гарын үсэг', icon: 'gsign', duration: '06:10' }
-  ];
-
-  function renderOtpGate() {
-    document.body.classList.add('is-gate');
-    const isCode = state.otpStep === 'code';
-    const nameErr = state.otpNameError || '';
-    const phoneErr = state.otpPhoneError || '';
-    const emailErr = state.otpEmailError || '';
-    const [dEm, dHu, dGs] = SHOWCASE_SYSTEMS;
-    const deckCard = (sys, cls, idx, label) =>
-      '<div class="deck-card ' + cls + '">' + thumbHtml(sys, { idx: idx, noDone: true }) +
-        '<div class="deck-cap"><b>' + esc(label || sys.title) + '</b><span>' + esc(sys.duration) + '</span></div></div>';
-    const mailIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M22 6l-10 7L2 6"/></svg>';
-
-    mainEl.innerHTML =
-      '<div class="auth-shell view-enter">' +
-        '<section class="show-col" aria-label="Платформын танилцуулга">' +
-          '<div class="show-lockup">' +
-            '<img src="assets/emblem.svg" alt="ТЦҮЗГ-ын албан ёсны лого">' +
-            '<div><b>' + esc(CFG.orgName || 'Төрийн цахим үйлчилгээний зохицуулалтын газар') + '</b><small>Цахим хөгжил, инновац, харилцаа холбооны яам</small></div>' +
-          '</div>' +
-          '<div class="show-main">' +
-            '<span class="show-eyebrow"><i></i>Видео сургалтын портал</span>' +
-            '<h1>Цахим сургалтын <em>нэгдсэн платформ</em></h1>' +
-            '<p class="show-sub">Төрийн цахим системүүдэд бүртгүүлэх, ашиглах видео зааврыг үзээд, тодруулах асуултаа шууд үлдээгээрэй.</p>' +
-            '<div class="metric-row">' +
-              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg><b>6</b> систем</span>' +
-              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg>Видео хичээл</span>' +
-              '<span class="metric"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>Шууд асуулт-хариулт</span>' +
-            '</div>' +
-            '<div class="deck" aria-hidden="true">' +
-              deckCard(dHu, 'd2', '02', 'ХУРДАН') +
-              '<div class="deck-side">' + deckCard(dEm, 'd1', '01', 'E-Mongolia') + deckCard(dGs, 'd3', '05', 'Тоон гарын үсэг') + '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="show-foot">© ' + new Date().getFullYear() + ' ' + esc(CFG.shortName || 'ТЦҮЗГ') + ' · Бүх эрх хуулиар хамгаалагдсан.</div>' +
-        '</section>' +
-
-        '<section class="auth-col">' +
-        '<div class="auth-card">' +
-          '<div class="auth-head">' +
-            '<span class="auth-kicker">Нэвтрэх</span>' +
-            '<h1>' + (isCode ? 'Имэйлээ шалгана уу' : 'Сургалтын порталд нэвтрэх') + '</h1>' +
-            '<p>' + (isCode
-              ? '<strong>' + esc(state.otpName) + '</strong>, таны <strong>' + esc(state.otpEmail) + '</strong> имэйл рүү баталгаажуулах линк / 6 оронтой код илгээлээ.'
-              : 'Овог, нэр, утасны дугаар болон имэйл хаягаа оруулж баталгаажуулснаар бүх видео сургалт нээгдэнэ.') + '</p>' +
-          '</div>' +
-
-          '<div class="auth-steps" aria-hidden="true">' +
-            '<span class="' + (!isCode ? 'on' : 'done') + '"><i>' + (isCode ? '✓' : '1') + '</i> Мэдээлэл</span><span class="sep"></span>' +
-            '<span class="' + (isCode ? 'on' : '') + '"><i>2</i> Имэйл баталгаажуулах</span>' +
-          '</div>' +
-
-          (state.otpError ? '<div class="auth-err" role="alert">' + esc(state.otpError) + '</div>' : '') +
-          (state.otpSuccess ? '<div class="auth-ok"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Амжилттай баталгаажлаа</div>' : '') +
-
-          (!isCode ? (
-            '<form id="otpPhoneForm" novalidate>' +
-              '<div class="field">' +
-                '<label for="otpNameInput">Овог, нэр <span class="req" aria-hidden="true">*</span></label>' +
-                '<input id="otpNameInput" class="input' + (nameErr ? ' is-invalid' : '') + '" type="text" maxlength="60" placeholder="Жнь: Б.Болд" autocomplete="name" value="' + esc(state.otpName) + '" required aria-required="true"' + (nameErr ? ' aria-invalid="true" aria-describedby="otpNameErr"' : '') + '>' +
-                (nameErr ? '<span class="field-err" id="otpNameErr" role="alert">' + esc(nameErr) + '</span>' : '') +
-              '</div>' +
-              '<div class="field">' +
-                '<label for="otpPhoneInput">Утасны дугаар <span class="req" aria-hidden="true">*</span></label>' +
-                '<div class="phone-wrap' + (phoneErr ? ' is-invalid' : '') + '">' +
-                  '<span class="phone-prefix">+976</span>' +
-                  '<input id="otpPhoneInput" type="tel" inputmode="numeric" autocomplete="tel" placeholder="9911-2233" maxlength="9" value="' + esc(formatPhoneInput(state.otpPhone)) + '" required aria-required="true"' + (phoneErr ? ' aria-invalid="true" aria-describedby="otpPhoneErr"' : '') + '>' +
-                '</div>' +
-                (phoneErr
-                  ? '<span class="field-err" id="otpPhoneErr" role="alert">' + esc(phoneErr) + '</span>'
-                  : '<div class="hint">Асуулт, хариултад таны нэр болон нууцалсан дугаар (9911-**33) харагдана.</div>') +
-              '</div>' +
-              '<div class="field">' +
-                '<label for="otpEmailInput">Имэйл хаяг <span class="req" aria-hidden="true">*</span></label>' +
-                '<input id="otpEmailInput" class="input' + (emailErr ? ' is-invalid' : '') + '" type="email" inputmode="email" maxlength="120" placeholder="Жнь: name@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" value="' + esc(state.otpEmail) + '" required aria-required="true"' + (emailErr ? ' aria-invalid="true" aria-describedby="otpEmailErr"' : '') + '>' +
-                (emailErr
-                  ? '<span class="field-err" id="otpEmailErr" role="alert">' + esc(emailErr) + '</span>'
-                  : '<div class="hint">Баталгаажуулах линк / кодыг энэ имэйл хаяг руу илгээнэ.</div>') +
-              '</div>' +
-              '<button type="submit" class="btn btn-primary btn-block" id="otpSendBtn"' + (state.otpBusy ? ' disabled' : '') + '>' +
-                (state.otpBusy ? 'Имэйл илгээж байна…' : 'Баталгаажуулах код авах') +
-              '</button>' +
-            '</form>'
-          ) : (
-            '<div class="email-sent-banner" id="emailSentBanner">' +
-              '<span class="esb-ico">' + mailIcon + '</span>' +
-              '<div class="esb-txt">' +
-                '<b>Таны имэйл рүү баталгаажуулах линк / 6 оронтой код илгээлээ</b>' +
-                '<span>Имэйл дээрх товчийг дарах эсвэл 6 оронтой кодоо доор оруулна уу. Имэйл харагдахгүй бол «Спам» хавтсаа шалгаарай.</span>' +
-              '</div>' +
-            '</div>' +
-            '<form id="otpCodeForm" novalidate>' +
-              '<label class="otp-label" for="otpDigit0">6 оронтой код</label>' +
-              '<div class="otp-boxes' + (state.otpSuccess ? ' ok' : '') + '" id="otpBoxes" aria-label="6 оронтой баталгаажуулах код">' +
-                [0,1,2,3,4,5].map(i => '<input class="otp-digit" id="otpDigit' + i + '" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" data-idx="' + i + '" aria-label="Код ' + (i+1) + '">').join('') +
-              '</div>' +
-              '<div class="otp-meta">' +
-                '<button type="button" class="link-btn" id="otpBackBtn">← Мэдээлэл засах</button>' +
-                '<button type="button" class="link-btn" id="otpResendBtn"' + (state.otpResendLeft > 0 ? ' disabled' : '') + '>' +
-                  (state.otpResendLeft > 0 ? 'Дахин илгээх (' + state.otpResendLeft + ' сек)' : 'Дахин имэйл илгээх') +
-                '</button>' +
-              '</div>' +
-              '<button type="submit" class="btn btn-primary btn-block" id="otpVerifyBtn"' + (state.otpBusy ? ' disabled' : '') + '>' +
-                (state.otpBusy ? 'Шалгаж байна…' : 'Баталгаажуулж нэвтрэх') +
-              '</button>' +
-            '</form>' +
-            '<details class="link-fallback" id="linkFallback"' + (state.otpLinkOpen ? ' open' : '') + '>' +
-              '<summary>Имэйл дэх товч ажиллахгүй байна уу? Холбоосыг хуулж оруулах</summary>' +
-              '<form id="otpLinkForm" novalidate>' +
-                '<input id="otpLinkInput" class="input" type="url" placeholder="Имэйл дэх «Confirm» холбоосыг хуулж энд буулгана уу" autocomplete="off" spellcheck="false">' +
-                '<button type="submit" class="btn btn-soft" id="otpLinkBtn">Холбоосоор баталгаажуулах</button>' +
-              '</form>' +
-            '</details>'
-          )) +
-
-          '<div class="auth-foot">' +
-            '<span>Сургалтын админ уу?</span>' +
-            '<button type="button" class="link-btn" id="gateAdminBtn">Админ нэвтрэх →</button>' +
-          '</div>' +
-        '</div>' +
-        '<p class="auth-note">Таны мэдээллийг зөвхөн сургалтын асуулт, хариултад ашиглана.</p>' +
-        '</section>' +
-      '</div>';
-
-    const gateAdminBtn = $('#gateAdminBtn');
-    if (gateAdminBtn) gateAdminBtn.addEventListener('click', openAdminLoginModal);
-
-    if (!isCode) {
-      const phoneInput = $('#otpPhoneInput');
-      const nameInput = $('#otpNameInput');
-      const emailInput = $('#otpEmailInput');
-      phoneInput.addEventListener('input', () => {
-        phoneInput.value = formatPhoneInput(phoneInput.value);
-        state.otpPhone = cleanDigits(phoneInput.value);
-      });
-      nameInput.addEventListener('input', () => { state.otpName = nameInput.value; });
-      emailInput.addEventListener('input', () => { state.otpEmail = emailInput.value; });
-      $('#otpPhoneForm').addEventListener('submit', e => {
-        e.preventDefault();
-        const digits = cleanDigits(phoneInput.value);
-        state.otpName = nameInput.value.trim().replace(/\s+/g, ' ');
-        state.otpEmail = emailInput.value.trim();
-        state.otpNameError = validName(state.otpName) ? '' : NAME_ERR;
-        state.otpPhoneError = digits.length === 8 ? '' : PHONE_ERR;
-        state.otpEmailError = validEmail(state.otpEmail) ? '' : EMAIL_ERR;
-        if (state.otpNameError || state.otpPhoneError || state.otpEmailError) {
-          state.otpError = '';
-          renderOtpGate();
-          const f = state.otpNameError ? $('#otpNameInput') : state.otpPhoneError ? $('#otpPhoneInput') : $('#otpEmailInput');
-          if (f) f.focus();
-          return;
-        }
-        state.otpPhone = digits;
-        requestEmailOtp(false);
-      });
-    } else {
-      const inputs = Array.from(mainEl.querySelectorAll('.otp-digit'));
-      const getCode = () => inputs.map(el => el.value).join('');
-
-      inputs.forEach((inp, idx) => {
-        inp.addEventListener('input', () => {
-          const d = cleanDigits(inp.value);
-          inp.value = d.slice(-1);
-          inp.classList.toggle('filled', Boolean(inp.value));
-          if (inp.value && idx < 5) inputs[idx + 1].focus();
-        });
-        inp.addEventListener('keydown', e => {
-          if (e.key === 'Backspace' && !inp.value && idx > 0) {
-            inputs[idx - 1].focus();
-            inputs[idx - 1].value = '';
-            inputs[idx - 1].classList.remove('filled');
-          }
-        });
-        inp.addEventListener('paste', e => {
-          e.preventDefault();
-          const raw = (e.clipboardData || window.clipboardData).getData('text') || '';
-          if (/^https?:\/\//i.test(raw.trim())) {
-            const lf = $('#linkFallback'); if (lf) lf.open = true;
-            const li = $('#otpLinkInput'); if (li) { li.value = raw.trim(); li.focus(); }
-            return;
-          }
-          const pasted = cleanDigits(raw).slice(0, 6);
-          pasted.split('').forEach((ch, i) => {
-            if (inputs[i]) {
-              inputs[i].value = ch;
-              inputs[i].classList.add('filled');
-            }
-          });
-          if (inputs[Math.min(pasted.length, 5)]) inputs[Math.min(pasted.length, 5)].focus();
-        });
-      });
-
-      $('#otpBackBtn').addEventListener('click', () => {
-        clearInterval(state.otpTimerId);
-        state.otpStep = 'phone';
-        state.otpError = '';
-        state.otpDemoCode = '';
-        state.otpLinkOpen = false;
-        renderOtpGate();
-      });
-
-      $('#otpResendBtn').addEventListener('click', () => {
-        if (state.otpResendLeft > 0) return;
-        requestEmailOtp(true);
-      });
-
-      $('#otpCodeForm').addEventListener('submit', e => {
-        e.preventDefault();
-        const code = getCode();
-        if (code.length !== 6) {
-          state.otpError = 'Имэйл дээрх товчийг дарна уу, эсвэл 6 оронтой кодоо бүрэн оруулна уу.';
-          renderOtpGate();
-          return;
-        }
-        verifyEmailOtpCode(code);
-      });
-
-      const lf = $('#linkFallback');
-      if (lf) lf.addEventListener('toggle', () => { state.otpLinkOpen = lf.open; });
-      const linkForm = $('#otpLinkForm');
-      if (linkForm) linkForm.addEventListener('submit', async e => {
-        e.preventDefault();
-        if (state.otpBusy) return;
-        const v = $('#otpLinkInput').value.trim();
-        if (!v) { $('#otpLinkInput').focus(); return; }
-        state.otpBusy = true;
-        state.otpLinkOpen = true;
-        const btn = $('#otpLinkBtn');
-        if (btn) { btn.disabled = true; btn.textContent = 'Шалгаж байна…'; }
-        try {
-          await verifyEmailLink(v);
-        } catch (err) {
-          showOtpVerifyError(authErrorMessage(err));
-        }
-      });
-    }
-  }
-
-  // ---------- v4: Watched progress (local) ----------
-  const WATCHED_KEY = 'ttsuzg_training_watched_v1';
-  function watchedOwner() {
-    if (state.phoneSession && state.phoneSession.phone) return 'p:' + state.phoneSession.phone;
-    return state.isAdmin ? 'admin' : 'guest';
-  }
-  function loadWatchedMap() {
-    try { const o = JSON.parse(localStorage.getItem(WATCHED_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
-  }
-  function getWatchedSet() {
-    const m = loadWatchedMap();
-    const arr = m[watchedOwner()];
-    return new Set(Array.isArray(arr) ? arr : []);
-  }
-  function isWatched(id) { return getWatchedSet().has(id); }
-  function setWatched(id, on) {
-    const m = loadWatchedMap();
-    const set = new Set(Array.isArray(m[watchedOwner()]) ? m[watchedOwner()] : []);
-    if (on) set.add(id); else set.delete(id);
-    m[watchedOwner()] = Array.from(set);
-    try { localStorage.setItem(WATCHED_KEY, JSON.stringify(m)); } catch (_) {}
-  }
-
-  function relTime(iso) {
-    if (!iso) return '';
-    const t = new Date(iso).getTime();
-    if (!t) return '';
-    const diff = Math.max(0, Date.now() - t);
-    const min = Math.floor(diff / 60000);
-    if (min < 1) return 'Дөнгөж сая';
-    if (min < 60) return min + ' минутын өмнө';
-    const h = Math.floor(min / 60);
-    if (h < 24) return h + ' цагийн өмнө';
-    const d = Math.floor(h / 24);
-    if (d < 7) return d + ' өдрийн өмнө';
-    return formatDate(iso);
-  }
-
-  function initialsOf(name) {
-    const parts = String(name || '').trim().split(/[\s.]+/).filter(Boolean);
-    if (!parts.length) return 'Х';
-    const pick = parts.length >= 2 && parts[0].length <= 2 ? parts[1] : parts[0];
-    return pick.slice(0, 1).toUpperCase();
-  }
-  function avatarClass(name) {
-    let h = 0; String(name || '').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
-    return 'av' + (h % 4 + 1);
-  }
-
-  const TH_THEME = { emongolia: 'th-azure', hurdan: 'th-gold', ebusiness: 'th-indigo', ebarimt: 'th-teal', gsign: 'th-sky', egovmail: 'th-deep' };
-  const CHECK_MINI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
-
-  function thumbHtml(s, opts) {
-    opts = opts || {};
-    const theme = TH_THEME[s.icon] || 'th-azure';
-    const idx = opts.idx || sysIndex(s);
-    const done = !opts.noDone && isWatched(s.id);
-    return '<span class="th ' + theme + '">' +
-      '<span class="th-ring r1"></span><span class="th-ring r2"></span>' +
-      '<span class="th-art">' + systemIconSvg(s.icon) + '</span>' +
-      '<span class="th-ico">' + systemIconSvg(s.icon) + '</span>' +
-      '<span class="th-idx">' + esc(idx) + '</span>' +
-      (done ? '<span class="th-done">' + CHECK_MINI + 'Үзсэн</span>' : '') +
-      (opts.hideName ? '' : '<span class="th-name">' + esc(s.title) + '</span>') +
-      '<span class="th-play">' + PLAY_SVG + '</span>' +
-    '</span>';
-  }
-
-  function sysIndex(sys) {
-    const active = state.systems.filter(s => s.is_active !== false);
-    const i = active.findIndex(s => s.id === sys.id);
-    return String(i + 1).padStart(2, '0');
-  }
-
-  const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
-
-  // ---------- Catalog View ----------
-  const IC_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-  const IC_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z"/></svg>';
-
-  function renderCatalog() {
-    const activeSystems = state.systems.filter(s => s.is_active !== false);
-    const qCounts = {};
-    state.questions.forEach(q => { qCounts[q.system_id] = (qCounts[q.system_id] || 0) + 1; });
-
-    const watchedSet = getWatchedSet();
-    const watchedCount = activeSystems.filter(s => watchedSet.has(s.id)).length;
-    const total = activeSystems.length;
-    const pct = total ? Math.round(watchedCount / total * 100) : 0;
-    const featured = activeSystems.find(s => !watchedSet.has(s.id)) || activeSystems[0];
-    const featWatched = featured ? watchedSet.has(featured.id) : false;
-    const started = watchedCount > 0;
-
-    const heroHtml = featured ? (
-      '<section class="hero" aria-label="Онцлох сургалт">' +
-        '<div class="hero-copy">' +
-          '<span class="eyebrow">' + (started && !featWatched ? 'Үргэлжлүүлэн үзэх' : 'Онцлох сургалт') + ' · ' + esc(featured.category) + '</span>' +
-          '<h1>' + esc(featured.title) + '</h1>' +
-          '<p class="hero-desc">' + esc(featured.description) + '</p>' +
-          '<div class="hero-meta">' +
-            '<span class="chip">' + IC_CLOCK + esc(featured.duration || '05:00') + '</span>' +
-            '<span class="chip">' + IC_CHAT + (qCounts[featured.id] || 0) + ' асуулт</span>' +
-            '<span class="chip">Сургалт ' + sysIndex(featured) + ' / ' + String(total).padStart(2, '0') + '</span>' +
-          '</div>' +
-          '<div class="hero-cta">' +
-            '<a class="btn btn-primary btn-lg" href="#/system/' + encodeURIComponent(featured.slug) + '">' + PLAY_SVG.replace('<svg', '<svg width="16" height="16" fill="currentColor"') + (featWatched ? 'Дахин үзэх' : (started ? 'Үргэлжлүүлэх' : 'Үзэж эхлэх')) + '</a>' +
-            '<a class="btn btn-soft btn-lg" href="#catalogList">Бүх сургалт</a>' +
-          '</div>' +
-          '<div class="progress" aria-label="Таны ахиц">' +
-            '<div class="progress-top"><span>Үзсэн: <b>' + watchedCount + ' / ' + total + '</b> хичээл</span><span class="pct">' + pct + '%</span></div>' +
-            '<div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="hero-visual">' +
-          '<a class="hero-frame" href="#/system/' + encodeURIComponent(featured.slug) + '" aria-label="' + esc(featured.title) + ' сургалтыг үзэх">' +
-            '<span class="hero-badge">★ Онцлох</span>' +
-            thumbHtml(featured) +
-          '</a>' +
-        '</div>' +
-      '</section>'
-    ) : '';
-
-    const unwatchedCount = total - watchedCount;
-    const fbtn = (k, lbl, n) =>
-      '<button type="button" role="tab" aria-selected="' + (state.watchFilter === k) + '" class="pill' + (state.watchFilter === k ? ' on' : '') + '" data-wf="' + k + '">' + lbl + '<span class="n">' + n + '</span></button>';
-
-    mainEl.innerHTML =
-      '<div class="view-enter">' +
-        heroHtml +
-        '<div class="section-head" id="catalogList">' +
-          '<div><h2>Бүх сургалтууд</h2><p>Системээ сонгож видео зааврыг үзээд, асуултаа үлдээнэ үү.</p></div>' +
-          '<div class="section-count">Нийт <b>' + total + '</b> сургалт</div>' +
-        '</div>' +
-        '<div class="toolbar">' +
-          '<div class="search-box">' +
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>' +
-            '<input id="catalogSearch" type="search" placeholder="Систем, түлхүүр үгээр хайх…" value="' + esc(state.search) + '" aria-label="Систем хайх">' +
-            '<button type="button" class="search-clear" id="searchClear" aria-label="Хайлт арилгах"' + (state.search ? '' : ' hidden') + '>×</button>' +
-          '</div>' +
-          '<div class="pills" id="watchPills" role="tablist" aria-label="Үзсэн байдлаар шүүх">' +
-            fbtn('all', 'Бүгд', total) + fbtn('unwatched', 'Үзээгүй', unwatchedCount) + fbtn('watched', 'Үзсэн', watchedCount) +
-          '</div>' +
-          '<div class="tool-count" id="toolCount"></div>' +
-        '</div>' +
-        '<div class="cat-row" id="catPills" role="tablist" aria-label="Ангилал">' +
-          CATEGORIES.map(cat =>
-            '<button type="button" role="tab" aria-selected="' + (state.category === cat) + '" class="cat-chip' + (state.category === cat ? ' on' : '') + '" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>'
-          ).join('') +
-        '</div>' +
-
-        '<div id="sysGridHost"></div>' +
-      '</div>';
-
-    const drawGrid = () => {
-      const q = state.search.trim().toLowerCase();
-      const ws = getWatchedSet();
-      const filtered = activeSystems.filter(s => {
-        const catOk = state.category === 'Бүгд' || s.category === state.category;
-        const textOk = !q || (s.title + ' ' + s.description + ' ' + s.category).toLowerCase().includes(q);
-        const wOk = state.watchFilter === 'all' || (state.watchFilter === 'watched' ? ws.has(s.id) : !ws.has(s.id));
-        return catOk && textOk && wOk;
-      });
-
-      const tc = $('#toolCount');
-      if (tc) tc.innerHTML = '<b>' + filtered.length + '</b> сургалт';
-
-      const host = $('#sysGridHost');
-      if (!filtered.length) {
-        host.innerHTML = '<div class="empty-box"><h3>Тохирох сургалт олдсонгүй</h3><p>Өөр түлхүүр үгээр хайх эсвэл «Бүгд» шүүлтүүрийг сонгоно уу.</p></div>';
-        return;
-      }
-
-      host.innerHTML = '<div class="sys-grid">' + filtered.map(s => {
-        const cnt = qCounts[s.id] || 0;
-        return (
-          '<button type="button" class="sys-card" data-slug="' + esc(s.slug) + '" aria-label="' + esc(s.title) + ' сургалтыг үзэх">' +
-            thumbHtml(s) +
-            '<span class="sys-body">' +
-              '<span class="sys-cat">' + esc(s.category) + '</span>' +
-              '<h3>' + esc(s.title) + '</h3>' +
-              '<p>' + esc(s.description) + '</p>' +
-              '<span class="sys-foot">' +
-                '<span class="sys-meta"><span>' + IC_CLOCK + esc(s.duration || '05:00') + '</span><span class="sep">·</span><span>' + IC_CHAT + 'Асуулт: ' + cnt + '</span></span>' +
-                '<span class="sys-play">Үзэх →</span>' +
-              '</span>' +
-            '</span>' +
-          '</button>'
-        );
-      }).join('') + '</div>';
-
-      host.querySelectorAll('.sys-card').forEach(card => {
-        card.addEventListener('click', () => {
-          location.hash = '#/system/' + encodeURIComponent(card.dataset.slug);
-        });
-      });
-    };
-
-    drawGrid();
-
-    const searchInput = $('#catalogSearch');
-    const clearBtn = $('#searchClear');
-    searchInput.addEventListener('input', () => {
-      state.search = searchInput.value;
-      clearBtn.hidden = !state.search;
-      drawGrid();
-    });
-    clearBtn.addEventListener('click', () => {
-      state.search = '';
-      searchInput.value = '';
-      clearBtn.hidden = true;
-      drawGrid();
-      searchInput.focus();
-    });
-
-    $('#watchPills').querySelectorAll('.pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.watchFilter = btn.dataset.wf;
-        $('#watchPills').querySelectorAll('.pill').forEach(b => {
-          b.classList.toggle('on', b === btn);
-          b.setAttribute('aria-selected', String(b === btn));
-        });
-        drawGrid();
-      });
-    });
-
-    $('#catPills').querySelectorAll('.cat-chip').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.category = btn.dataset.cat;
-        $('#catPills').querySelectorAll('.cat-chip').forEach(b => {
-          b.classList.toggle('on', b === btn);
-          b.setAttribute('aria-selected', String(b === btn));
-        });
-        drawGrid();
-      });
-    });
-  }
-
-  // ---------- Video & Q&A Watch View ----------
-  function renderSystemWatch(slug) {
-    const sys = state.systems.find(s => s.slug === slug);
-    if (!sys) {
-      mainEl.innerHTML =
-        '<div class="empty-box view-enter">' +
-          '<h3>Сургалт олдсонгүй</h3>' +
-          '<p>Сонгосон систем устгагдсан эсвэл холбоос буруу байна.</p>' +
-          '<div style="margin-top:1rem"><a class="btn btn-soft" href="#/">← Бүх систем рүү буцах</a></div>' +
-        '</div>';
-      return;
-    }
-
-    const vid = parseVideoSource(sys.video_url);
-    const steps = Array.isArray(sys.steps) ? sys.steps : [];
-    const sysQuestions = state.questions.filter(q => q.system_id === sys.id);
-    const activeSystems = state.systems.filter(s => s.is_active !== false);
-    const others = activeSystems.filter(s => s.id !== sys.id);
-    const done = isWatched(sys.id);
-
-    const playerHtml = vid.kind === 'iframe'
-      ? '<iframe src="' + esc(vid.src) + '" title="' + esc(sys.title) + ' видео сургалт" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
-      : '<video id="trainingVideo" controls playsinline preload="metadata"' + (/^(\.\/)?assets\/sample-intro\.mp4$/.test(vid.src) ? ' poster="assets/sample-intro-poster.jpg"' : '') + ' src="' + esc(vid.src) + '">Таны хөтөч видео тоглуулахыг дэмжихгүй байна.</video>';
-
-    const whoLabel = state.phoneSession
-      ? state.phoneSession.name + ' · ' + state.phoneSession.phone_masked
-      : 'ТЦҮЗГ Админ';
-    const whoInitial = state.phoneSession ? initialsOf(state.phoneSession.name) : 'А';
-
-    const watchedBtnHtml = (on) =>
-      (on ? CHECK_MINI : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>') +
-      (on ? ' Үзсэн ✓' : ' Үзсэн гэж тэмдэглэх');
-
-    mainEl.innerHTML =
-      '<div class="view-enter">' +
-        '<nav class="crumb" aria-label="Замын заалт">' +
-          '<a href="#/">← Бүх системүүд</a><span class="sep">/</span><span class="cur">' + esc(sys.title) + '</span>' +
-          (state.isAdmin ? '<button type="button" class="btn btn-soft btn-sm" id="watchEditSysBtn" style="margin-left:auto">Систем засах</button>' : '') +
-        '</nav>' +
-
-        '<div class="watch-layout">' +
-          '<div class="watch-main">' +
-            '<div class="theater"><div class="video-stage">' + playerHtml + '</div></div>' +
-
-            '<div class="watch-info">' +
-              '<div class="video-kicker">' +
-                '<span class="k-idx">Сургалт ' + sysIndex(sys) + '</span><span class="sep">·</span>' +
-                '<span>' + esc(sys.category) + '</span><span class="sep">·</span>' +
-                '<span>' + IC_CLOCK.replace('<svg', '<svg width="13" height="13" style="vertical-align:-2px"') + ' ' + esc(sys.duration || '05:00') + '</span>' +
-              '</div>' +
-              '<div class="watch-title-row">' +
-                '<h1>' + esc(sys.title) + '</h1>' +
-                '<button type="button" class="watched-btn' + (done ? ' is-done' : '') + '" id="watchedToggle" aria-pressed="' + done + '">' + watchedBtnHtml(done) + '</button>' +
-              '</div>' +
-              '<p class="watch-desc">' + esc(sys.description) + '</p>' +
-            '</div>' +
-
-            (steps.length ? (
-              '<section class="steps-card">' +
-                '<h2>Гол алхмууд <small>' + steps.length + ' алхам</small></h2>' +
-                '<ol class="step-list">' + steps.map((st, i) => '<li><span class="step-num">' + (i + 1) + '</span><span>' + esc(st) + '</span></li>').join('') + '</ol>' +
-              '</section>'
-            ) : '') +
-
-            (others.length ? (
-              '<section class="next-strip">' +
-                '<div class="next-head"><h2>Бусад хичээлүүд</h2><a href="#/">Бүгдийг харах →</a></div>' +
-                '<div class="next-row">' +
-                  others.map(s =>
-                    '<a class="next-item" href="#/system/' + encodeURIComponent(s.slug) + '">' +
-                      thumbHtml(s, { hideName: true }) +
-                      '<span class="next-cap"><b>' + esc(s.title) + '</b><small>' + esc(s.category) + ' · ' + esc(s.duration || '05:00') + '</small></span>' +
-                    '</a>'
-                  ).join('') +
-                '</div>' +
-              '</section>'
-            ) : '') +
-          '</div>' +
-
-          '<aside class="qa-panel" id="qaSection" aria-label="Асуулт, хариулт">' +
-            '<div class="qa-head">' +
-              '<h2>Асуулт, хариулт <span class="qa-count" id="qaCount">' + sysQuestions.length + '</span></h2>' +
-              '<span class="qa-note">ТЦҮЗГ хариулна</span>' +
-            '</div>' +
-
-            '<form class="qa-form" id="qaForm">' +
-              '<div class="qa-compose">' +
-                '<label for="qaInput" class="skip">Асуултаа бичнэ үү</label>' +
-                '<textarea id="qaInput" class="textarea" rows="3" maxlength="2000" placeholder="Асуултаа бичнэ үү..." required></textarea>' +
-              '</div>' +
-              '<div class="qa-form-row">' +
-                '<div class="qa-as"><span class="qa-avatar ' + avatarClass(whoLabel) + '">' + esc(whoInitial) + '</span><strong>' + esc(whoLabel) + '</strong></div>' +
-                '<button type="submit" class="btn btn-primary qa-send" id="qaSubmitBtn" aria-label="Асуулт илгээх" title="Асуулт илгээх"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>' +
-              '</div>' +
-            '</form>' +
-
-            '<div class="qa-list" id="qaList">' + renderQuestionItems(sysQuestions) + '</div>' +
-          '</aside>' +
-        '</div>' +
-      '</div>';
-
-    const editBtn = $('#watchEditSysBtn');
-    if (editBtn) editBtn.addEventListener('click', () => openSystemModal(sys));
-
-    const wBtn = $('#watchedToggle');
-    const paintWatched = (on) => {
-      wBtn.classList.toggle('is-done', on);
-      wBtn.setAttribute('aria-pressed', String(on));
-      wBtn.innerHTML = watchedBtnHtml(on);
-    };
-    wBtn.addEventListener('click', () => {
-      const next = !isWatched(sys.id);
-      setWatched(sys.id, next);
-      paintWatched(next);
-      toast(next ? 'Хичээлийг үзсэн гэж тэмдэглэлээ' : 'Тэмдэглэгээг авлаа', 'ok');
-    });
-    const videoEl = $('#trainingVideo');
-    if (videoEl) {
-      videoEl.addEventListener('ended', () => {
-        if (!isWatched(sys.id)) { setWatched(sys.id, true); paintWatched(true); }
-      });
-    }
-
-    $('#qaForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const ta = $('#qaInput');
-      const btn = $('#qaSubmitBtn');
-      const text = ta.value.trim();
-      if (text.length < 3) {
-        toast('Асуултаа дэлгэрэнгүй бичнэ үү (дор хаяж 3 тэмдэгт)', 'err');
-        ta.focus();
-        return;
-      }
-      btn.disabled = true;
-      try {
-        const { data, error } = await sb.rpc('submit_training_question', {
-          p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
-          p_system_id: sys.id,
-          p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
-          p_question: text
-        });
-        if (error) throw error;
-        state.questions.unshift(data);
-        ta.value = '';
-        const list = state.questions.filter(q => q.system_id === sys.id);
-        $('#qaList').innerHTML = renderQuestionItems(list);
-        $('#qaCount').textContent = String(list.length);
-        updateHeader();
-        toast('Таны асуулт амжилттай бүртгэгдлээ', 'ok');
-      } catch (err) {
-        toast(err.message || 'Асуулт илгээхэд алдаа гарлаа', 'err');
-      } finally {
-        btn.disabled = false;
-      }
-    });
-  }
-
-  function renderQuestionItems(items) {
-    if (!items.length) {
-      return '<div class="empty-box"><h3>Одоогоор асуулт байхгүй байна</h3><p>Энэ системийн талаар анхны асуултыг та асуугаарай.</p></div>';
-    }
-    return items.map(q => {
-      const displayName = q.asker_name ? q.asker_name : 'Хэрэглэгч';
-      const initials = initialsOf(displayName);
-      return (
-        '<article class="qa-item" data-qid="' + esc(q.id) + '">' +
-          '<div class="qa-item-head">' +
-            '<div class="qa-author">' +
-              '<div class="qa-avatar ' + avatarClass(displayName) + '">' + esc(initials) + '</div>' +
-              '<div><b>' + esc(displayName) + (q.phone_masked ? ' <span class="ph">· ' + esc(q.phone_masked) + '</span>' : '') + '</b><small title="' + esc(formatDate(q.created_at)) + '">' + esc(relTime(q.created_at)) + '</small></div>' +
-            '</div>' +
-          '</div>' +
-          '<p class="qa-text">' + esc(q.question) + '</p>' +
-          (q.admin_reply ? (
-            '<div class="qa-reply">' +
-              '<div class="qa-reply-head">' +
-                '<span class="reply-badge">ТЦҮЗГ Хариу</span>' +
-                '<span class="qa-date">' + esc(formatDate(q.replied_at)) + '</span>' +
-              '</div>' +
-              '<p>' + esc(q.admin_reply) + '</p>' +
-            '</div>'
-          ) : '') +
-        '</article>'
-      );
-    }).join('');
-  }
-
-  // ---------- Admin Panel ----------
-  function renderAdmin() {
-    const unansweredCount = state.questions.filter(q => !q.admin_reply).length;
-    mainEl.innerHTML =
-      '<div class="view-enter">' +
-        '<div class="admin-head">' +
-          '<div>' +
-            '<h1 style="font-size:1.55rem;font-weight:780">Удирдлагын хэсэг</h1>' +
-            '<p style="margin:.25rem 0 0;color:var(--mut);font-size:.9rem">Сургалтын системүүд, видео линк болон ирсэн асуултуудыг удирдах</p>' +
-          '</div>' +
-          '<div class="admin-tabs">' +
-            '<button type="button" class="admin-tab' + (state.adminTab === 'systems' ? ' on' : '') + '" data-tab="systems">Системүүд (' + state.systems.length + ')</button>' +
-            '<button type="button" class="admin-tab' + (state.adminTab === 'questions' ? ' on' : '') + '" data-tab="questions">Ирсэн асуултууд' + (unansweredCount ? ' <span class="nav-badge">' + unansweredCount + '</span>' : '') + '</button>' +
-          '</div>' +
-        '</div>' +
-        '<div id="adminBody"></div>' +
-      '</div>';
-
-    mainEl.querySelectorAll('.admin-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.adminTab = btn.dataset.tab;
-        renderAdmin();
-      });
-    });
-
-    if (state.adminTab === 'systems') renderAdminSystems();
-    else renderAdminQuestions();
-  }
-
-  function renderAdminSystems() {
-    const host = $('#adminBody');
-    host.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem;flex-wrap:wrap">' +
-        '<span style="font-size:.88rem;color:var(--mut)">YouTube, Vimeo эсвэл шууд MP4 видео линк оруулж засах боломжтой.</span>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="addSysBtn">+ Шинэ систем нэмэх</button>' +
-      '</div>' +
-      '<div class="admin-list">' +
-        state.systems.map(s => {
-          const vid = parseVideoSource(s.video_url);
-          return (
-            '<div class="admin-row">' +
-              '<div class="admin-row-l">' +
-                '<div class="sys-ico ico-' + esc(s.icon || 'globe') + '" style="width:44px;height:44px;border-radius:13px">' + systemIconSvg(s.icon) + '</div>' +
-                '<div class="admin-row-info">' +
-                  '<h3>' + esc(s.title) + ' <span class="tag tag-aud" style="margin-left:.35rem">' + esc(s.category) + '</span> <span class="tag ' + esc(vid.badgeClass) + '">' + esc(vid.label) + '</span></h3>' +
-                  '<p>' + esc(s.video_url) + '</p>' +
-                '</div>' +
-              '</div>' +
-              '<div class="admin-row-act">' +
-                '<a class="btn btn-ghost btn-sm" href="#/system/' + esc(encodeURIComponent(s.slug)) + '">Үзэх</a>' +
-                '<button type="button" class="btn btn-soft btn-sm" data-edit="' + esc(s.id) + '">Засах</button>' +
-                '<button type="button" class="btn btn-danger btn-sm" data-del="' + esc(s.id) + '">Устгах</button>' +
-              '</div>' +
-            '</div>'
-          );
-        }).join('') +
-      '</div>';
-
-    $('#addSysBtn').addEventListener('click', () => openSystemModal(null));
-    host.querySelectorAll('[data-edit]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const sys = state.systems.find(x => x.id === btn.dataset.edit);
-        if (sys) openSystemModal(sys);
-      });
-    });
-    host.querySelectorAll('[data-del]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const sys = state.systems.find(x => x.id === btn.dataset.del);
-        if (!sys || !confirm('«' + sys.title + '» системийг устгах уу? Холбоотой асуултууд хамт устгагдана.')) return;
-        const { error } = await sb.from('training_systems').delete().eq('id', sys.id);
-        if (error) { toast(error.message, 'err'); return; }
-        await loadPortalData(true);
-        toast('Систем устгагдлаа', 'ok');
-        renderAdmin();
-      });
-    });
-  }
-
-  function renderAdminQuestions() {
-    const host = $('#adminBody');
-    const sysMap = {};
-    state.systems.forEach(s => { sysMap[s.id] = s; });
-
-    const filtered = state.questions.filter(q => {
-      if (state.adminQFilter === 'unanswered' && q.admin_reply) return false;
-      if (state.adminQFilter === 'answered' && !q.admin_reply) return false;
-      if (state.adminQSystem !== 'all' && q.system_id !== state.adminQSystem) return false;
-      return true;
-    });
-
-    host.innerHTML =
-      '<div class="toolbar admin-toolbar">' +
-        '<div class="pills">' +
-          [['all','Бүгд'],['unanswered','Хариулаагүй'],['answered','Хариулсан']].map(([k,lbl]) =>
-            '<button type="button" class="pill' + (state.adminQFilter === k ? ' on' : '') + '" data-qf="' + k + '">' + lbl + '</button>'
-          ).join('') +
-        '</div>' +
-        '<select id="adminQSysSel" class="select" style="width:auto;min-width:210px;padding:.48rem .85rem;border-radius:999px">' +
-          '<option value="all">Бүх систем</option>' +
-          state.systems.map(s => '<option value="' + esc(s.id) + '"' + (state.adminQSystem === s.id ? ' selected' : '') + '>' + esc(s.title) + '</option>').join('') +
-        '</select>' +
-      '</div>' +
-      (!filtered.length
-        ? '<div class="empty-box"><h3>Асуулт олдсонгүй</h3><p>Сонгосон шүүлтүүрт тохирох асуулт алга байна.</p></div>'
-        : '<div class="admin-list">' + filtered.map(q => {
-            const sys = sysMap[q.system_id];
-            return (
-              '<div class="admin-q-card" data-aqid="' + esc(q.id) + '">' +
-                '<div class="qa-item-head">' +
-                  '<div class="qa-author">' +
-                    '<div class="qa-avatar">' + esc((q.asker_name || 'Х').slice(0,1).toUpperCase()) + '</div>' +
-                    '<div><b>' + esc(q.asker_name || 'Хэрэглэгч') + ' · ' + esc(q.phone_masked) + '</b><small>' + esc(sys ? sys.title : 'Систем') + ' · ' + esc(formatDate(q.created_at)) + '</small></div>' +
-                  '</div>' +
-                  '<div style="display:flex;gap:.4rem;align-items:center">' +
-                    (q.admin_reply ? '<span class="tag tag-mp4">Хариулсан</span>' : '<span class="tag tag-wait">Хариулаагүй</span>') +
-                    '<button type="button" class="btn btn-danger btn-sm" data-delq="' + esc(q.id) + '">Устгах</button>' +
-                  '</div>' +
-                '</div>' +
-                '<p class="qa-text" style="margin:.45rem 0 .2rem">' + esc(q.question) + '</p>' +
-                '<form class="admin-reply-form" data-rform="' + esc(q.id) + '">' +
-                  '<textarea class="textarea" rows="2" placeholder="ТЦҮЗГ-ын албан ёсны хариулт бичих…">' + esc(q.admin_reply || '') + '</textarea>' +
-                  '<div style="display:flex;justify-content:flex-end">' +
-                    '<button type="submit" class="btn btn-primary btn-sm">' + (q.admin_reply ? 'Хариулт шинэчлэх' : 'Хариулт хадгалах') + '</button>' +
-                  '</div>' +
-                '</form>' +
-              '</div>'
-            );
-          }).join('') + '</div>'
-      );
-
-    host.querySelectorAll('[data-qf]').forEach(btn => {
-      btn.addEventListener('click', () => { state.adminQFilter = btn.dataset.qf; renderAdminQuestions(); });
-    });
-    $('#adminQSysSel').addEventListener('change', e => { state.adminQSystem = e.target.value; renderAdminQuestions(); });
-
-    host.querySelectorAll('[data-rform]').forEach(form => {
-      form.addEventListener('submit', async e => {
-        e.preventDefault();
-        const qid = form.dataset.rform;
-        const reply = form.querySelector('textarea').value.trim();
-        const btn = form.querySelector('button[type="submit"]');
-        if (!reply) { toast('Хариулт бичнэ үү', 'err'); return; }
-        btn.disabled = true;
-        btn.textContent = 'Хадгалж байна…';
-        const { error } = await sb.from('training_questions').update({
-          admin_reply: reply,
-          replied_at: new Date().toISOString()
-        }).eq('id', qid);
-        if (error) {
-          toast(error.message, 'err');
-          btn.disabled = false;
-          btn.textContent = 'Хариулт хадгалах';
-          return;
-        }
-        await loadPortalData(true);
-        toast('Хариулт амжилттай хадгалагдлаа', 'ok');
-        renderAdmin();
-      });
-    });
-
-    host.querySelectorAll('[data-delq]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('Энэ асуултыг устгах уу?')) return;
-        const { error } = await sb.from('training_questions').delete().eq('id', btn.dataset.delq);
-        if (error) { toast(error.message, 'err'); return; }
-        await loadPortalData(true);
-        toast('Асуулт устгагдлаа', 'ok');
-        renderAdmin();
-      });
-    });
-  }
-
-  // ---------- Modals ----------
-  function openModal(html) {
-    modalRoot.innerHTML = html;
-    modalRoot.hidden = false;
-    document.body.classList.add('modal-open');
-    modalRoot.addEventListener('click', onBackdropClick);
-    const closeBtn = modalRoot.querySelector('[data-close]');
-    if (closeBtn) closeBtn.addEventListener('click', closeModal);
-  }
-
-  function onBackdropClick(e) {
-    if (e.target === modalRoot) closeModal();
-  }
-
-  function closeModal() {
-    modalRoot.hidden = true;
-    modalRoot.innerHTML = '';
-    document.body.classList.remove('modal-open');
-    modalRoot.removeEventListener('click', onBackdropClick);
-  }
-
-  function openAdminLoginModal() {
-    openModal(
-      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admTitle">' +
-        '<div class="modal-head">' +
-          '<h2 id="admTitle">Админ нэвтрэх</h2>' +
-          '<button type="button" class="modal-close" data-close aria-label="Хаах">×</button>' +
-        '</div>' +
-        '<div id="admErr" class="auth-err" hidden></div>' +
-        '<form id="admLoginForm">' +
-          '<div class="field">' +
-            '<label for="admUser">Нэвтрэх нэр эсвэл имэйл</label>' +
-            '<input id="admUser" class="input" type="text" autocomplete="username" placeholder="admin" required>' +
-          '</div>' +
-          '<div class="field">' +
-            '<label for="admPass">Нууц үг</label>' +
-            '<input id="admPass" class="input" type="password" autocomplete="current-password" required>' +
-          '</div>' +
-          '<div class="modal-foot">' +
-            '<button type="button" class="btn btn-ghost" data-close>Болих</button>' +
-            '<button type="submit" class="btn btn-primary" id="admSubmit">Нэвтрэх</button>' +
-          '</div>' +
-        '</form>' +
-      '</div>'
-    );
-
-    const userInp = $('#admUser');
-    userInp.focus();
-    $('#admLoginForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const raw = userInp.value.trim();
-      const email = raw.includes('@') ? raw : (raw + '@' + (CFG.loginDomain || 'file-portal.local'));
-      const password = $('#admPass').value;
-      const errEl = $('#admErr');
-      const btn = $('#admSubmit');
-      errEl.hidden = true;
-      btn.disabled = true;
-      btn.textContent = 'Нэвтэрч байна…';
-
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) {
-        errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.';
-        errEl.hidden = false;
-        btn.disabled = false;
-        btn.textContent = 'Нэвтрэх';
-        return;
-      }
-      const role = data.user && data.user.app_metadata ? data.user.app_metadata.role : null;
-      if (role !== 'admin' && role !== 'staff') {
-        await sb.auth.signOut();
-        errEl.textContent = 'Энэ бүртгэлд админ эрх байхгүй байна.';
-        errEl.hidden = false;
-        btn.disabled = false;
-        btn.textContent = 'Нэвтрэх';
-        return;
-      }
-      await syncAdminSession();
-      await loadPortalData(true);
-      closeModal();
-      toast('Админ эрхээр амжилттай нэвтэрлээ', 'ok');
-      location.hash = '#/admin';
-      renderRoute();
-    });
-  }
-
-  // ---------- Video file upload (Admin) ----------
-  const VIDEO_BUCKET = 'training-videos';
-  const VIDEO_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
-  const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
-
-  function linkIcon() {
-    return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>';
-  }
-  function uploadIcon(sz) {
-    sz = sz || 15;
-    return '<svg viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
-  }
-  function checkIcon() {
-    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+    return { kind: 'video', src: raw };
   }
 
   function formatBytes(n) {
@@ -1519,440 +227,1682 @@
     return base + '.' + ext;
   }
 
-  function openSystemModal(existing) {
-    const isEdit = Boolean(existing);
-    const stepsText = existing && Array.isArray(existing.steps) ? existing.steps.join('\n') : '';
-    const icons = [
-      ['emongolia','E-Mongolia (Бамбай)'],
-      ['hurdan','ХУРДАН (Аянга)'],
-      ['ebusiness','E-Business (Цүнх)'],
-      ['ebarimt','E-Barimt (Баримт)'],
-      ['gsign','GSign (Үзэг)'],
-      ['egovmail','e-Gov Mail (Шуудан)'],
-      ['globe','Ерөнхий систем']
-    ];
+  // ---------- Learner profile upsert & session sync ----------
+  async function upsertLearnerProfile(user, profile) {
+    if (!user || !user.id || isStaffUser(user)) return;
+    try {
+      await sb.from('training_learners').upsert({
+        user_id: user.id,
+        email: (profile.email || user.email || '').trim().toLowerCase(),
+        full_name: (profile.name || '').trim(),
+        phone: cleanDigits(profile.phone || ''),
+        last_login_at: new Date().toISOString()
+      }, { onConflict: 'user_id' });
+    } catch (_) {}
+  }
 
+  function emailSessionFromUser(user, hint) {
+    const meta = (user && user.user_metadata) || {};
+    const pending = loadPendingProfile() || {};
+    const prev = state.phoneSession || {};
+    const name = String((hint && hint.name) || state.otpName || pending.name || meta.full_name || prev.name || '').trim().replace(/\s+/g, ' ');
+    const phone = cleanDigits((hint && hint.phone) || state.otpPhone || pending.phone || meta.phone || prev.phone || '');
+    const email = String((user && user.email) || (hint && hint.email) || state.otpEmail || pending.email || prev.email || '').trim().toLowerCase();
+    return {
+      mode: 'email',
+      user_id: user.id,
+      name: name || email.split('@')[0] || 'Суралцагч',
+      phone: phone,
+      phone_masked: phone ? maskPhone(phone) : email,
+      email: email,
+      expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
+    };
+  }
+
+  async function completeEmailLogin(user, hint) {
+    if (!user) return false;
+    state.authUser = user;
+    if (isStaffUser(user)) {
+      state.adminUser = user;
+      state.isAdmin = true;
+      updateHeader();
+      return true;
+    }
+    const sess = emailSessionFromUser(user, hint);
+    savePhoneSession(sess);
+    savePendingProfile(null);
+    try {
+      await sb.auth.updateUser({ data: { full_name: sess.name, phone: sess.phone } });
+    } catch (_) {}
+    await upsertLearnerProfile(user, sess);
+    updateHeader();
+    return true;
+  }
+
+  async function syncAuthSession() {
+    const { data } = await sb.auth.getSession();
+    const user = data && data.session ? data.session.user : null;
+    state.authUser = user;
+    if (user && isStaffUser(user)) {
+      state.adminUser = user;
+      state.isAdmin = true;
+    } else if (user) {
+      state.adminUser = null;
+      state.isAdmin = false;
+      const sess = emailSessionFromUser(user);
+      savePhoneSession(sess);
+      upsertLearnerProfile(user, sess);
+    } else {
+      state.adminUser = null;
+      state.isAdmin = false;
+      if (state.phoneSession && state.phoneSession.mode === 'email') {
+        savePhoneSession(null);
+      }
+    }
+    updateHeader();
+  }
+
+  // ---------- Data loading ----------
+  async function loadPortalData(force = false) {
+    if (state.loadedData && !force) return;
+    const reqs = [
+      sb.from('training_systems').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+      sb.from('training_questions').select('*').order('created_at', { ascending: false })
+    ];
+    if (state.authUser && state.authUser.id) {
+      reqs.push(sb.from('training_activity').select('*').eq('user_id', state.authUser.id));
+    }
+    const [sysRes, qRes, actRes] = await Promise.all(reqs);
+    if (sysRes.error) throw sysRes.error;
+    if (qRes.error) throw qRes.error;
+    state.systems = sysRes.data || [];
+    state.questions = qRes.data || [];
+    state.activityMap = {};
+    if (actRes && !actRes.error && Array.isArray(actRes.data)) {
+      for (const row of actRes.data) state.activityMap[row.system_id] = row;
+    }
+    state.loadedData = true;
+    updateHeader();
+  }
+
+  // ---------- Header ----------
+  function updateHeader() {
+    const route = parseRoute();
+    const unanswered = state.questions.filter(q => !q.admin_reply).length;
+    if (!hasPortalAccess()) {
+      navEl.innerHTML =
+        '<span class="nav-label">Видео зааврын сан</span>' +
+        '<button type="button" class="alt" id="btnNavAdminLogin">Админ</button>';
+      $('#btnNavAdminLogin', navEl).onclick = openAdminLoginModal;
+      return;
+    }
+
+    const homeCls = route.name === 'catalog' || route.name === 'system' ? '' : 'alt';
+    const adminCls = route.name === 'admin' ? '' : 'alt';
+    let html = '<button type="button" class="' + homeCls + '" id="btnNavHome">Хичээлүүд</button>';
+    if (state.isAdmin) {
+      html += '<button type="button" class="' + adminCls + '" id="btnNavAdmin">Удирдлага' +
+        (unanswered ? ' <span class="nav-badge">' + unanswered + '</span>' : '') +
+        '</button>';
+    }
+    html += '<button type="button" class="alt" id="btnNavLogout">Гарах</button>';
+    navEl.innerHTML = html;
+
+    $('#btnNavHome', navEl).onclick = () => { location.hash = '#/'; };
+    if (state.isAdmin) {
+      $('#btnNavAdmin', navEl).onclick = () => { location.hash = '#/admin'; };
+    }
+    $('#btnNavLogout', navEl).onclick = async () => {
+      runCleanup();
+      savePhoneSession(null);
+      savePendingProfile(null);
+      state.isAdmin = false;
+      state.adminUser = null;
+      state.authUser = null;
+      state.activityMap = {};
+      try { await sb.auth.signOut(); } catch (_) {}
+      updateHeader();
+      location.hash = '#/';
+      renderRoute();
+      toast('Системээс гарлаа', 'ok');
+    };
+  }
+
+  // ---------- Router ----------
+  function runCleanup() {
+    try { state.cleanup(); } catch (_) {}
+    state.cleanup = () => {};
+  }
+
+  function parseRoute() {
+    const h = (location.hash || '#/').replace(/^#/, '');
+    if (h === '/admin' || h.startsWith('/admin/')) return { name: 'admin' };
+    const m = h.match(/^\/system\/([^/?#]+)/);
+    if (m) return { name: 'system', slug: decodeURIComponent(m[1]) };
+    return { name: 'catalog' };
+  }
+
+  async function renderRoute() {
+    runCleanup();
+    state.routeVersion++;
+    const route = parseRoute();
+    updateHeader();
+    window.scrollTo(0, 0);
+
+    if (route.name === 'admin') {
+      if (!state.isAdmin) {
+        if (!hasPortalAccess()) renderOtpGate();
+        else renderCatalog();
+        openAdminLoginModal();
+        return;
+      }
+      try {
+        await loadPortalData(false);
+        renderAdmin();
+      } catch (e) {
+        renderError(e.message || 'Өгөгдөл ачаалахад алдаа гарлаа');
+      }
+      return;
+    }
+
+    if (!hasPortalAccess()) {
+      renderOtpGate();
+      return;
+    }
+
+    try {
+      await loadPortalData(false);
+      if (route.name === 'system') renderSystemWatch(route.slug);
+      else renderCatalog();
+    } catch (e) {
+      renderError(e.message || 'Өгөгдөл ачаалахад алдаа гарлаа');
+    }
+  }
+
+  function renderError(msg) {
+    mainEl.innerHTML =
+      '<div class="box empty-box">' +
+        '<div class="k">Алдаа</div>' +
+        '<h2>Мэдээлэл ачаалж чадсангүй</h2>' +
+        '<p>' + esc(msg) + '</p>' +
+        '<button type="button" id="btnRetry">Дахин оролдох</button>' +
+      '</div>';
+    $('#btnRetry', mainEl).onclick = () => { state.loadedData = false; renderRoute(); };
+  }
+
+  // ---------- Gate / Email OTP ----------
+  function startResendTimer(sec) {
+    clearInterval(state.otpTimerId);
+    state.otpResendLeft = sec;
+    state.otpTimerId = setInterval(() => {
+      state.otpResendLeft--;
+      const btn = $('#btnOtpResend');
+      if (btn) {
+        if (state.otpResendLeft > 0) {
+          btn.disabled = true;
+          btn.textContent = 'Шинэ код авах (' + state.otpResendLeft + 'с)';
+        } else {
+          btn.disabled = false;
+          btn.textContent = 'Шинэ код авах';
+        }
+      }
+      if (state.otpResendLeft <= 0) clearInterval(state.otpTimerId);
+    }, 1000);
+  }
+
+  function portalRedirectUrl() {
+    return window.location.origin + window.location.pathname;
+  }
+
+  async function requestEmailOtp(resend) {
+    state.otpBusy = true;
+    state.otpError = '';
+    renderOtpGate();
+
+    const email = String(state.otpEmail || '').trim().toLowerCase();
+    const name = String(state.otpName || '').trim().replace(/\s+/g, ' ');
+    const phone = cleanDigits(state.otpPhone);
+
+    try {
+      const { error } = await sb.auth.signInWithOtp({
+        email: email,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: portalRedirectUrl(),
+          data: { full_name: name, phone: phone }
+        }
+      });
+      if (error) throw error;
+      savePendingProfile({ email, name, phone, at: Date.now() });
+      state.otpEmail = email;
+      state.otpName = name;
+      state.otpPhone = phone;
+      state.otpStep = 'code';
+      state.otpError = '';
+      startResendTimer(SMS.resendSeconds || 60);
+      toast(resend ? 'Баталгаажуулах кодыг дахин илгээлээ' : '6 оронтой баталгаажуулах кодыг имэйл рүү илгээлээ', 'ok');
+    } catch (e) {
+      state.otpError = authErrorMessage(e);
+    } finally {
+      state.otpBusy = false;
+      renderOtpGate();
+      if (state.otpStep === 'code') {
+        const first = $('.otp-digit', mainEl);
+        if (first) first.focus();
+      }
+    }
+  }
+
+  async function verifyEmailOtpCode(code) {
+    const clean = String(code || '').replace(/\D+/g, '').slice(0, 6);
+    if (clean.length !== 6) {
+      state.otpError = '6 оронтой кодоо бүрэн оруулна уу.';
+      renderOtpGate();
+      return;
+    }
+    state.otpBusy = true;
+    state.otpError = '';
+    renderOtpGate();
+
+    const email = String(state.otpEmail || '').trim().toLowerCase();
+    try {
+      let result = await sb.auth.verifyOtp({ email, token: clean, type: 'email' });
+      if (result.error) {
+        const second = await sb.auth.verifyOtp({ email, token: clean, type: 'signup' });
+        if (!second.error) result = second;
+      }
+      if (result.error) throw result.error;
+      const user = result.data && result.data.user;
+      if (!user) throw new Error('Хэрэглэгчийн мэдээлэл баталгаажсангүй.');
+
+      clearInterval(state.otpTimerId);
+      await completeEmailLogin(user, { name: state.otpName, phone: state.otpPhone, email });
+      state.otpStep = 'form';
+      state.otpBusy = false;
+      toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
+      await loadPortalData(true);
+      renderRoute();
+    } catch (e) {
+      state.otpBusy = false;
+      state.otpError = authErrorMessage(e);
+      renderOtpGate();
+      const first = $('.otp-digit', mainEl);
+      if (first) first.focus();
+    }
+  }
+
+  function gateIllustrationSvg() {
+    return '<svg viewBox="0 0 540 270" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="gBlue" x2="1" y2="1"><stop stop-color="#234e93"/><stop offset="1" stop-color="#071c40"/></linearGradient>' +
+        '<linearGradient id="gWhite" x2=".8" y2=".8"><stop stop-color="white"/><stop offset="1" stop-color="#c8d9f2"/></linearGradient>' +
+        '<g id="gPillar"><path fill="url(#gWhite)" d="M0 0h24v84H0z"/><path fill="#90abd0" d="M18 0h6v84h-6z"/><path fill="white" d="M-4 0h32v7H-4zm0 78h32v6H-4z"/></g>' +
+      '</defs>' +
+      '<ellipse cx="253" cy="239" rx="229" ry="16" fill="#dce7f5"/>' +
+      '<g transform="translate(27 20) rotate(-5 180 100)">' +
+        '<rect width="340" height="204" rx="19" fill="url(#gBlue)"/>' +
+        '<path d="M24 181H314" stroke="#7089ac" stroke-width="4"/>' +
+        '<path d="M24 181H138" stroke="#f2bd44" stroke-width="4"/>' +
+        '<circle cx="138" cy="181" r="6" fill="#f9cf60"/>' +
+        '<circle cx="125" cy="90" r="47" stroke="#a5bfed" stroke-width="2" fill="#ffffff12"/>' +
+        '<path d="M113 68L149 90 113 112Z" fill="white"/>' +
+      '</g>' +
+      '<g transform="translate(253 62)">' +
+        '<path d="M7 55L122 0 237 55v14H7Z" fill="url(#gWhite)"/>' +
+        '<path d="M32 49L122 8 212 49Z" fill="#b6ccea"/>' +
+        '<circle cx="122" cy="33" r="10" fill="#d6a628"/>' +
+        '<path fill="#6987b6" d="M21 69h202v83H21z"/>' +
+        '<use href="#gPillar" x="22" y="69"/><use href="#gPillar" x="66" y="69"/><use href="#gPillar" x="110" y="69"/><use href="#gPillar" x="154" y="69"/><use href="#gPillar" x="198" y="69"/>' +
+        '<path fill="url(#gWhite)" d="M8 153H236v12H8zM0 166h244v12H0Z"/>' +
+      '</g>' +
+    '</svg>';
+  }
+
+  function renderOtpGate() {
+    const isReg = state.gateTab === 'register';
+    const isCode = state.otpStep === 'code';
+
+    let authHtml =
+      '<div class="tabs">' +
+        '<button type="button" id="tabLogin" class="' + (!isReg ? 'on' : '') + '">Нэвтрэх</button>' +
+        '<button type="button" id="tabReg" class="' + (isReg ? 'on' : '') + '">Бүртгүүлэх</button>' +
+      '</div>';
+
+    if (!isCode) {
+      authHtml +=
+        '<h2>' + (isReg ? 'Бүртгэл үүсгэх' : 'Сургалтдаа нэвтрэх') + '</h2>' +
+        '<p>Хичээл үзэхийн тулд мэдээллээ оруулж, имэйлээр 6 оронтой нэг удаагийн код авна уу.</p>' +
+        '<form id="otpRequestForm" novalidate>' +
+          '<label class="field-label">Овог, нэр <span class="req">*</span>' +
+            '<input id="inpOtpName" type="text" name="name" autocomplete="name" placeholder="Жишээ: Бат-Эрдэнэ Болд" required value="' + esc(state.otpName) + '">' +
+            (state.otpNameError ? '<span class="field-err">' + esc(state.otpNameError) + '</span>' : '') +
+          '</label>' +
+          '<label class="field-label">Утасны дугаар <span class="req">*</span>' +
+            '<input id="inpOtpPhone" type="tel" name="phone" inputmode="numeric" maxlength="8" autocomplete="tel" placeholder="99112233" required value="' + esc(state.otpPhone) + '">' +
+            (state.otpPhoneError ? '<span class="field-err">' + esc(state.otpPhoneError) + '</span>' : '') +
+          '</label>' +
+          '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
+            '<input id="inpOtpEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '">' +
+            (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
+          '</label>' +
+          (isReg
+            ? '<label class="check-label"><input id="inpOtpConsent" type="checkbox"' + (state.otpConsent ? ' checked' : '') + ' required> <span>Бүртгэлийн мэдээлэл, үзсэн хичээл болон хугацааг сургалтын тайланд ашиглахыг зөвшөөрч байна.</span></label>'
+            : '') +
+          '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
+            (state.otpBusy ? 'Илгээж байна…' : '6 оронтой код авах') +
+          '</button>' +
+        '</form>' +
+        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
+        '<p class="hint">Таны имэйл рүү 6 оронтой нэг удаагийн баталгаажуулах код очно. Ирэхгүй бол Spam / Junk хавтсаа шалгаарай.</p>';
+    } else {
+      authHtml +=
+        '<h2>Кодоо оруулна уу</h2>' +
+        '<p><strong>' + esc(state.otpEmail) + '</strong> хаягт ирсэн 6 оронтой баталгаажуулах кодоо оруулна уу.</p>' +
+        '<form id="otpVerifyForm" novalidate>' +
+          '<div class="otp-boxes" aria-label="6 оронтой баталгаажуулах код">' +
+            [0, 1, 2, 3, 4, 5].map(i =>
+              '<input type="text" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="' + (i === 0 ? 'one-time-code' : 'off') + '" aria-label="Код ' + (i + 1) + '">'
+            ).join('') +
+          '</div>' +
+          '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
+            (state.otpBusy ? 'Шалгаж байна…' : 'Баталгаажуулах') +
+          '</button>' +
+        '</form>' +
+        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
+        '<div class="otp-actions">' +
+          '<button type="button" class="alt" id="btnOtpResend" ' + (state.otpResendLeft > 0 || state.otpBusy ? 'disabled' : '') + '>' +
+            (state.otpResendLeft > 0 ? 'Шинэ код авах (' + state.otpResendLeft + 'с)' : 'Шинэ код авах') +
+          '</button>' +
+          '<button type="button" class="alt" id="btnOtpBack">Буцах</button>' +
+        '</div>';
+    }
+
+    mainEl.innerHTML =
+      '<div class="gate">' +
+        '<section class="intro">' +
+          '<div class="k">Цахим сургалт</div>' +
+          '<h1>Төрийн цахим<br>үйлчилгээний<br>видео заавар</h1>' +
+          '<p>Үйлчилгээгээ сонгож, алхам бүрийг богино видеоноос дагаад хийгээрэй.</p>' +
+          gateIllustrationSvg() +
+        '</section>' +
+        '<section class="box" id="authBox">' + authHtml + '</section>' +
+      '</div>';
+
+    $('#tabLogin', mainEl).onclick = () => {
+      state.gateTab = 'login';
+      state.otpStep = 'form';
+      state.otpError = '';
+      renderOtpGate();
+    };
+    $('#tabReg', mainEl).onclick = () => {
+      state.gateTab = 'register';
+      state.otpStep = 'form';
+      state.otpError = '';
+      renderOtpGate();
+    };
+
+    if (!isCode) {
+      const form = $('#otpRequestForm', mainEl);
+      const phoneInput = $('#inpOtpPhone', mainEl);
+      phoneInput.addEventListener('input', () => {
+        phoneInput.value = cleanDigits(phoneInput.value);
+      });
+      form.onsubmit = async e => {
+        e.preventDefault();
+        state.otpName = $('#inpOtpName', mainEl).value.trim();
+        state.otpPhone = cleanDigits($('#inpOtpPhone', mainEl).value);
+        state.otpEmail = $('#inpOtpEmail', mainEl).value.trim().toLowerCase();
+        const consentEl = $('#inpOtpConsent', mainEl);
+        state.otpConsent = consentEl ? consentEl.checked : true;
+
+        state.otpNameError = validName(state.otpName) ? '' : 'Овог, нэрээ бүрэн оруулна уу (2–80 тэмдэгт).';
+        state.otpPhoneError = state.otpPhone.length === 8 ? '' : '8 оронтой утасны дугаар оруулна уу.';
+        state.otpEmailError = validEmail(state.otpEmail) ? '' : 'Зөв имэйл хаяг оруулна уу.';
+        state.otpError = isReg && !state.otpConsent ? 'Үйлчилгээний нөхцөлийг зөвшөөрнө үү.' : '';
+
+        if (state.otpNameError || state.otpPhoneError || state.otpEmailError || state.otpError) {
+          renderOtpGate();
+          return;
+        }
+        await requestEmailOtp(false);
+      };
+    } else {
+      const digits = Array.from(mainEl.querySelectorAll('.otp-digit'));
+      const readCode = () => digits.map(d => d.value).join('');
+
+      digits.forEach((inp, idx) => {
+        inp.addEventListener('input', () => {
+          const v = inp.value.replace(/\D+/g, '');
+          if (v.length > 1) {
+            v.slice(0, 6).split('').forEach((ch, j) => {
+              if (digits[j]) digits[j].value = ch;
+            });
+            const next = digits[Math.min(v.length, 5)];
+            if (next) next.focus();
+          } else {
+            inp.value = v;
+            if (v && digits[idx + 1]) digits[idx + 1].focus();
+          }
+          if (readCode().length === 6 && !state.otpBusy) {
+            verifyEmailOtpCode(readCode());
+          }
+        });
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Backspace' && !inp.value && digits[idx - 1]) {
+            digits[idx - 1].focus();
+          }
+        });
+        inp.addEventListener('paste', e => {
+          const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D+/g, '');
+          if (pasted) {
+            e.preventDefault();
+            pasted.slice(0, 6).split('').forEach((ch, j) => {
+              if (digits[j]) digits[j].value = ch;
+            });
+            if (readCode().length === 6 && !state.otpBusy) {
+              verifyEmailOtpCode(readCode());
+            }
+          }
+        });
+      });
+
+      $('#otpVerifyForm', mainEl).onsubmit = e => {
+        e.preventDefault();
+        verifyEmailOtpCode(readCode());
+      };
+      $('#btnOtpResend', mainEl).onclick = () => {
+        if (state.otpResendLeft <= 0 && !state.otpBusy) requestEmailOtp(true);
+      };
+      $('#btnOtpBack', mainEl).onclick = () => {
+        clearInterval(state.otpTimerId);
+        state.otpStep = 'form';
+        state.otpError = '';
+        renderOtpGate();
+      };
+    }
+  }
+
+  // ---------- Catalog ----------
+  function renderCatalog() {
+    const activeSystems = state.systems.filter(s => s.is_active !== false);
+    const totalSpentMs = Object.values(state.activityMap).reduce((sum, a) => sum + (Number(a.spent_ms) || 0), 0);
+    const learnerName = state.isAdmin
+      ? 'ТЦҮЗГ АДМИН'
+      : ((state.phoneSession && state.phoneSession.name) || 'Суралцагч');
+
+    const cats = ['Бүгд', ...Array.from(new Set(activeSystems.map(s => s.category).filter(Boolean)))];
+
+    mainEl.innerHTML =
+      '<div class="k">' + esc(learnerName) + '</div>' +
+      '<h1>Видео хичээлүүд</h1>' +
+      '<div class="line catalog-bar">' +
+        '<p>Нийт үзсэн хугацаа · <strong>' + esc(formatDurationMs(totalSpentMs)) + '</strong></p>' +
+        (activeSystems.length > 0
+          ? '<input id="catalogSearch" type="search" placeholder="Хичээл хайх" aria-label="Хичээл хайх" value="' + esc(state.search) + '">'
+          : '') +
+      '</div>' +
+      (cats.length > 2
+        ? '<div class="filter-pills" id="catPills">' +
+            cats.map(c =>
+              '<button type="button" class="pill-btn ' + (state.category === c ? 'on' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>'
+            ).join('') +
+          '</div>'
+        : '') +
+      '<div id="catalogGridWrap"></div>';
+
+    if (activeSystems.length === 0) {
+      $('#catalogGridWrap', mainEl).innerHTML =
+        '<div class="box empty-box">' +
+          '<div class="k">Хичээлийн сан</div>' +
+          '<h2>Одоогоор видео хичээл нэмэгдээгүй байна</h2>' +
+          '<p>Сургалтын админ шинэ видео зааврууд оруулмагц энд систем тус бүрээр жагсаалтаар харагдана.</p>' +
+          (state.isAdmin
+            ? '<button type="button" id="btnEmptyAdd">Админ хэсгээс хичээл нэмэх</button>'
+            : '') +
+        '</div>';
+      const btnAdd = $('#btnEmptyAdd', mainEl);
+      if (btnAdd) btnAdd.onclick = () => { location.hash = '#/admin'; };
+      return;
+    }
+
+    const renderCards = () => {
+      const q = state.search.trim().toLowerCase();
+      const filtered = activeSystems.filter(s => {
+        if (state.category !== 'Бүгд' && s.category !== state.category) return false;
+        if (!q) return true;
+        const hay = [s.title, s.category, s.description, s.slug].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      const wrap = $('#catalogGridWrap', mainEl);
+      if (!filtered.length) {
+        wrap.innerHTML =
+          '<div class="box empty-box">' +
+            '<div class="k">Хайлтын үр дүн</div>' +
+            '<h2>Тохирох хичээл олдсонгүй</h2>' +
+            '<p>Хайлтын түлхүүр үг эсвэл ангиллаа өөрчлөөд дахин оролдоно уу.</p>' +
+          '</div>';
+        return;
+      }
+
+      wrap.innerHTML = '<div class="grid">' + filtered.map(s => {
+        const act = state.activityMap[s.id];
+        const pct = act ? Math.min(100, Math.max(0, Number(act.watched_pct) || 0)) : 0;
+        const done = Boolean((act && act.completed_at) || pct >= 100);
+        const btnLabel = done ? 'Дахин үзэх' : (pct > 0 ? 'Үргэлжлүүлэх' : 'Хичээл үзэх');
+        return '<article class="box">' +
+          '<div class="k">' + esc(s.category || 'Цахим сургалт') + '</div>' +
+          '<h3>' + esc(s.title) + '</h3>' +
+          '<p>' + esc(s.description || 'Энэ системийн алхамчилсан видео заавар.') + '</p>' +
+          '<div class="card-meta">' +
+            '<span>' + esc(s.duration || 'Видео') + ' · ' + pct + '% үзсэн</span>' +
+            (done ? '<span class="badge-done">Дууссан ✓</span>' : '') +
+          '</div>' +
+          '<div class="card-prog" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
+          '<button type="button" data-open-slug="' + esc(s.slug) + '">' + btnLabel + '</button>' +
+        '</article>';
+      }).join('') + '</div>';
+
+      wrap.querySelectorAll('[data-open-slug]').forEach(btn => {
+        btn.onclick = () => { location.hash = '#/system/' + encodeURIComponent(btn.dataset.openSlug); };
+      });
+    };
+
+    const searchInput = $('#catalogSearch', mainEl);
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        state.search = searchInput.value;
+        renderCards();
+      });
+    }
+    const pills = $('#catPills', mainEl);
+    if (pills) {
+      pills.querySelectorAll('[data-cat]').forEach(btn => {
+        btn.onclick = () => {
+          state.category = btn.dataset.cat;
+          pills.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b === btn));
+          renderCards();
+        };
+      });
+    }
+
+    renderCards();
+  }
+
+  // ---------- Lesson Watch View (Video + Tracking + Notes + Q&A) ----------
+  function renderSystemWatch(slug) {
+    const sys = state.systems.find(s => s.slug === slug);
+    if (!sys) {
+      mainEl.innerHTML =
+        '<div class="box empty-box">' +
+          '<div class="k">Олдсонгүй</div>' +
+          '<h2>Энэ хичээл олдсонгүй</h2>' +
+          '<p>Хичээл устгагдсан эсвэл холбоос буруу байж магадгүй.</p>' +
+          '<button type="button" id="btnBackCat">Хичээлүүд рүү буцах</button>' +
+        '</div>';
+      $('#btnBackCat', mainEl).onclick = () => { location.hash = '#/'; };
+      return;
+    }
+
+    const myVersion = state.routeVersion;
+    const vid = parseVideoSource(sys.video_url);
+    const act = state.activityMap[sys.id] || { spent_ms: 0, watched_pct: 0, last_position: 0, completed_at: null };
+    const steps = Array.isArray(sys.steps) ? sys.steps.filter(Boolean) : [];
+    const sysQuestions = state.questions.filter(q => q.system_id === sys.id);
+
+    let playerHtml = '<div class="video-empty">Видео холбоос хараахан оруулаагүй байна.</div>';
+    if (vid.kind === 'youtube') {
+      playerHtml = '<div class="yt-wrap"><iframe src="' + esc(vid.src) + '" title="' + esc(sys.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>';
+    } else if (vid.kind === 'video') {
+      playerHtml = '<video id="lessonVideo" controls playsinline preload="metadata" src="' + esc(vid.src) + '"></video>';
+    }
+
+    mainEl.innerHTML =
+      '<a class="back-link" href="#/">← Бүх хичээл</a>' +
+      '<div class="lesson-head">' +
+        '<div class="k">' + esc(sys.category || 'Цахим сургалт') + '</div>' +
+        '<h2>' + esc(sys.title) + '</h2>' +
+        '<div class="lesson-stats">' +
+          '<span id="watchStatText">' + esc(sys.duration || 'Видео') + ' · ' + (act.watched_pct || 0) + '% үзсэн · ' + esc(formatDurationMs(act.spent_ms || 0)) + '</span>' +
+          (act.completed_at ? '<span class="badge-done" id="doneBadge">Дууссан ✓</span>' : '<span class="badge-done" id="doneBadge" hidden>Дууссан ✓</span>') +
+          (vid.kind === 'youtube'
+            ? '<button type="button" class="alt btn-sm" id="btnMarkComplete">' + (act.completed_at ? 'Дууссан ✓' : 'Үзсэн гэж тэмдэглэх') + '</button>'
+            : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="video-shell">' + playerHtml + '</div>' +
+      '<div class="box">' +
+        (sys.description ? '<p>' + esc(sys.description) + '</p>' : '') +
+        (steps.length
+          ? '<h3>Алхам бүрээр</h3><ol class="steps-list">' + steps.map(st => '<li>' + esc(st) + '</li>').join('') + '</ol>'
+          : '') +
+        '<h3>Миний тэмдэглэл</h3>' +
+        '<form id="noteForm">' +
+          '<textarea id="noteInput" maxlength="2000" placeholder="Тэмдэглэл бичих…" required></textarea>' +
+          '<button type="submit" class="btn-full" id="btnSaveNote">Хадгалах</button>' +
+        '</form>' +
+        '<div id="noteErr" class="msg-err" role="alert"></div>' +
+        '<div id="notesList" class="note-list"><small>Тэмдэглэл ачаалж байна…</small></div>' +
+      '</div>' +
+      '<div class="box">' +
+        '<h3>Асуулт, хариулт</h3>' +
+        '<p>Энэ хичээлтэй холбоотой тодруулах зүйл байвал асуултаа үлдээгээрэй. ТЦҮЗГ-ын мэргэжилтэн хариулна.</p>' +
+        '<form id="qaForm">' +
+          '<textarea id="qaInput" maxlength="1000" placeholder="Асуултаа энд бичнэ үү…" required></textarea>' +
+          '<button type="submit" class="btn-full" id="btnAskQ">Асуулт илгээх</button>' +
+        '</form>' +
+        '<div id="qaList" class="qa-list">' + renderQuestionItems(sysQuestions) + '</div>' +
+      '</div>';
+
+    // ----- Watch-time tracking -----
+    let localSpentMs = Number(act.spent_ms) || 0;
+    let localPct = Number(act.watched_pct) || 0;
+    let localDone = Boolean(act.completed_at);
+
+    const refreshStatUi = () => {
+      const el = $('#watchStatText', mainEl);
+      if (el) el.textContent = (sys.duration || 'Видео') + ' · ' + localPct + '% үзсэн · ' + formatDurationMs(localSpentMs);
+      const badge = $('#doneBadge', mainEl);
+      if (badge) badge.hidden = !localDone;
+      const btnDone = $('#btnMarkComplete', mainEl);
+      if (btnDone && localDone) btnDone.textContent = 'Дууссан ✓';
+    };
+
+    const sendHeartbeat = async (deltaMs, pct, pos, completed) => {
+      if (!state.authUser || !state.authUser.id) return;
+      const safeDelta = Math.max(0, Math.min(Math.round(deltaMs || 0), 60000));
+      const safePct = Math.max(localPct, Math.min(100, Math.round(pct || 0)));
+      const done = Boolean(localDone || completed || safePct >= 85);
+      if (safeDelta <= 0 && safePct === localPct && done === localDone) return;
+
+      localSpentMs += safeDelta;
+      localPct = done ? 100 : safePct;
+      localDone = done;
+      state.activityMap[sys.id] = {
+        user_id: state.authUser.id,
+        system_id: sys.id,
+        spent_ms: localSpentMs,
+        watched_pct: localPct,
+        last_position: pos || (act.last_position || 0),
+        completed_at: done ? (act.completed_at || new Date().toISOString()) : null,
+        updated_at: new Date().toISOString()
+      };
+      refreshStatUi();
+
+      try {
+        await sb.rpc('record_training_watch', {
+          p_system_id: sys.id,
+          p_delta_ms: safeDelta,
+          p_watched_pct: localPct,
+          p_last_position: Number(pos) || 0,
+          p_completed: done
+        });
+      } catch (_) {}
+    };
+
+    const cleanups = [];
+
+    if (vid.kind === 'video') {
+      const video = $('#lessonVideo', mainEl);
+      let playStartAt = 0;
+      let timerId = null;
+
+      const flushVideo = (isEnded = false) => {
+        const now = performance.now();
+        const delta = playStartAt ? (now - playStartAt) : 0;
+        if (playStartAt) playStartAt = now;
+        const dur = Number(video.duration) || 0;
+        const cur = Number(video.currentTime) || 0;
+        const pct = isEnded ? 100 : (dur > 0 ? Math.round((cur / dur) * 100) : localPct);
+        sendHeartbeat(delta, pct, cur, isEnded);
+      };
+
+      video.addEventListener('loadedmetadata', () => {
+        const prevPos = Number(act.last_position) || 0;
+        if (prevPos > 1 && video.duration && prevPos < video.duration - 2) {
+          try { video.currentTime = prevPos; } catch (_) {}
+        }
+      });
+
+      video.addEventListener('playing', () => {
+        playStartAt = performance.now();
+        clearInterval(timerId);
+        timerId = setInterval(() => {
+          if (!video.paused && !video.ended) flushVideo(false);
+        }, 10000);
+      });
+
+      video.addEventListener('pause', () => {
+        flushVideo(false);
+        playStartAt = 0;
+        clearInterval(timerId);
+      });
+
+      video.addEventListener('ended', () => {
+        flushVideo(true);
+        playStartAt = 0;
+        clearInterval(timerId);
+      });
+
+      const onHide = () => {
+        if (!video.paused) flushVideo(false);
+        playStartAt = 0;
+      };
+      window.addEventListener('pagehide', onHide);
+      cleanups.push(() => {
+        clearInterval(timerId);
+        onHide();
+        window.removeEventListener('pagehide', onHide);
+      });
+    } else if (vid.kind === 'youtube') {
+      let lastTick = performance.now();
+      const flushYt = () => {
+        const now = performance.now();
+        if (document.visibilityState === 'visible') {
+          const delta = now - lastTick;
+          if (delta >= 2000) sendHeartbeat(delta, Math.max(localPct, 10), 0, false);
+        }
+        lastTick = now;
+      };
+      const timerId = setInterval(flushYt, 10000);
+      const onVis = () => { lastTick = performance.now(); };
+      document.addEventListener('visibilitychange', onVis);
+      window.addEventListener('pagehide', flushYt);
+      cleanups.push(() => {
+        clearInterval(timerId);
+        flushYt();
+        document.removeEventListener('visibilitychange', onVis);
+        window.removeEventListener('pagehide', flushYt);
+      });
+
+      const btnMark = $('#btnMarkComplete', mainEl);
+      if (btnMark) {
+        btnMark.onclick = async () => {
+          await sendHeartbeat(0, 100, 0, true);
+          toast('Хичээлийг үзсэн гэж тэмдэглэлээ', 'ok');
+        };
+      }
+    }
+
+    state.cleanup = () => cleanups.forEach(fn => fn());
+
+    // ----- Personal Notes -----
+    async function loadNotes() {
+      const host = $('#notesList', mainEl);
+      if (!host) return;
+      if (!state.authUser || !state.authUser.id) {
+        host.innerHTML = '<small>Тэмдэглэл хадгалахын тулд нэвтэрнэ үү.</small>';
+        return;
+      }
+      const { data, error } = await sb
+        .from('training_notes')
+        .select('id, body, created_at')
+        .eq('user_id', state.authUser.id)
+        .eq('system_id', sys.id)
+        .order('created_at', { ascending: false });
+
+      if (myVersion !== state.routeVersion || !host.isConnected) return;
+      if (error) {
+        host.innerHTML = '<div class="msg-err">' + esc(error.message) + '</div>';
+        return;
+      }
+      const rows = data || [];
+      if (!rows.length) {
+        host.innerHTML = '<small>Одоогоор тэмдэглэл байхгүй байна.</small>';
+        return;
+      }
+      host.innerHTML = rows.map(n =>
+        '<div class="line note-item">' +
+          '<div class="note-body">' + esc(n.body) + '<span class="note-time">' + esc(formatUbDateTime(n.created_at)) + '</span></div>' +
+          '<button type="button" class="alt btn-sm" data-del-note="' + esc(n.id) + '">Устгах</button>' +
+        '</div>'
+      ).join('');
+
+      host.querySelectorAll('[data-del-note]').forEach(btn => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const { error: delErr } = await sb.from('training_notes').delete().eq('id', btn.dataset.delNote);
+          if (delErr) {
+            toast('Тэмдэглэл устгахад алдаа гарлаа: ' + delErr.message, 'err');
+            btn.disabled = false;
+            return;
+          }
+          toast('Тэмдэглэл устгагдлаа', 'ok');
+          loadNotes();
+        };
+      });
+    }
+
+    $('#noteForm', mainEl).onsubmit = async e => {
+      e.preventDefault();
+      const ta = $('#noteInput', mainEl);
+      const errEl = $('#noteErr', mainEl);
+      const btn = $('#btnSaveNote', mainEl);
+      const body = ta.value.trim();
+      errEl.textContent = '';
+      if (!body) return;
+      if (!state.authUser || !state.authUser.id) {
+        errEl.textContent = 'Тэмдэглэл хадгалахын тулд дахин нэвтэрнэ үү.';
+        return;
+      }
+      btn.disabled = true;
+      const { error } = await sb.from('training_notes').insert({
+        user_id: state.authUser.id,
+        system_id: sys.id,
+        body
+      });
+      btn.disabled = false;
+      if (error) {
+        errEl.textContent = error.message;
+        return;
+      }
+      ta.value = '';
+      toast('Тэмдэглэл хадгалагдлаа', 'ok');
+      loadNotes();
+    };
+
+    loadNotes();
+
+    // ----- Q&A submit -----
+    $('#qaForm', mainEl).onsubmit = async e => {
+      e.preventDefault();
+      const ta = $('#qaInput', mainEl);
+      const btn = $('#btnAskQ', mainEl);
+      const question = ta.value.trim();
+      if (question.length < 3) {
+        toast('Асуултаа дэлгэрэнгүй бичнэ үү', 'err');
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const { error } = await sb.rpc('submit_training_question', {
+          p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
+          p_system_id: sys.id,
+          p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
+          p_question: question
+        });
+        if (error) throw error;
+        ta.value = '';
+        await loadPortalData(true);
+        const fresh = state.questions.filter(q => q.system_id === sys.id);
+        $('#qaList', mainEl).innerHTML = renderQuestionItems(fresh);
+        toast('Асуулт амжилттай илгээгдлээ', 'ok');
+      } catch (err) {
+        toast(err.message || 'Асуулт илгээхэд алдаа гарлаа', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+
+  function renderQuestionItems(items) {
+    if (!items || !items.length) {
+      return '<small>Энэ хичээл дээр одоогоор асуулт алга байна.</small>';
+    }
+    return items.map(q =>
+      '<div class="qa-item">' +
+        '<div class="qa-meta">' +
+          '<span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span>' +
+          '<small>' + esc(formatUbDateTime(q.created_at)) + '</small>' +
+        '</div>' +
+        '<p class="qa-text">' + esc(q.question) + '</p>' +
+        (q.admin_reply
+          ? '<div class="qa-reply">' +
+              '<div class="qa-reply-head">ТЦҮЗГ-ын хариулт · ' + esc(formatUbDateTime(q.replied_at)) + '</div>' +
+              '<p>' + esc(q.admin_reply) + '</p>' +
+            '</div>'
+          : '') +
+      '</div>'
+    ).join('');
+  }
+
+  // ---------- Admin Panel ----------
+  function renderAdmin() {
+    const unanswered = state.questions.filter(q => !q.admin_reply).length;
+    mainEl.innerHTML =
+      '<div class="admin-head">' +
+        '<div class="k">Админ</div>' +
+        '<h1>Удирдлагын самбар</h1>' +
+      '</div>' +
+      '<div class="tabs admin-tabs">' +
+        '<button type="button" id="admTabSys" class="' + (state.adminTab === 'systems' ? 'on' : '') + '">Сургалтууд (' + state.systems.length + ')</button>' +
+        '<button type="button" id="admTabQ" class="' + (state.adminTab === 'questions' ? 'on' : '') + '">Асуулт, хариулт' + (unanswered ? ' (' + unanswered + ')' : '') + '</button>' +
+        '<button type="button" id="admTabRep" class="' + (state.adminTab === 'report' ? 'on' : '') + '">Сургалтын тайлан</button>' +
+      '</div>' +
+      '<div id="adminTabHost"></div>';
+
+    $('#admTabSys', mainEl).onclick = () => { state.adminTab = 'systems'; renderAdmin(); };
+    $('#admTabQ', mainEl).onclick = () => { state.adminTab = 'questions'; renderAdmin(); };
+    $('#admTabRep', mainEl).onclick = () => { state.adminTab = 'report'; renderAdmin(); };
+
+    if (state.adminTab === 'systems') renderAdminSystems();
+    else if (state.adminTab === 'questions') renderAdminQuestions();
+    else renderAdminReport();
+  }
+
+  function renderAdminSystems() {
+    const host = $('#adminTabHost', mainEl);
+    let html =
+      '<div class="line" style="margin-bottom:18px">' +
+        '<p style="margin:0">Нийт <strong>' + state.systems.length + '</strong> хичээл бүртгэлтэй байна.</p>' +
+        '<button type="button" id="btnAddSys">+ Шинэ хичээл нэмэх</button>' +
+      '</div>';
+
+    if (!state.systems.length) {
+      html +=
+        '<div class="box empty-box">' +
+          '<div class="k">Хичээл байхгүй</div>' +
+          '<h2>Шинэ видео хичээл нэмнэ үү</h2>' +
+          '<p>YouTube холбоос, MP4 холбоос эсвэл компьютерээсээ видео файл шууд хуулж нэмэх боломжтой.</p>' +
+          '<button type="button" id="btnAddSysEmpty">+ Шинэ хичээл нэмэх</button>' +
+        '</div>';
+    } else {
+      html +=
+        '<div class="scroll"><table>' +
+          '<tr><th>Дараалал</th><th>Хичээлийн нэр</th><th>Ангилал</th><th>Хугацаа</th><th>Төлөв</th><th>Үйлдэл</th></tr>' +
+          state.systems.map(s =>
+            '<tr>' +
+              '<td>' + esc(s.sort_order ?? 0) + '</td>' +
+              '<td class="td-wrap"><strong>' + esc(s.title) + '</strong><br><small>' + esc(s.slug) + '</small></td>' +
+              '<td>' + esc(s.category || '—') + '</td>' +
+              '<td>' + esc(s.duration || '—') + '</td>' +
+              '<td>' + (s.is_active !== false ? '<span class="badge-done">Идэвхтэй</span>' : '<span class="badge-pending">Нуусан</span>') + '</td>' +
+              '<td><div class="row-actions">' +
+                '<button type="button" class="alt btn-sm" data-view-sys="' + esc(s.slug) + '">Үзэх</button>' +
+                '<button type="button" class="alt btn-sm" data-edit-sys="' + esc(s.id) + '">Засах</button>' +
+                '<button type="button" class="btn-danger btn-sm" data-del-sys="' + esc(s.id) + '">Устгах</button>' +
+              '</div></td>' +
+            '</tr>'
+          ).join('') +
+        '</table></div>';
+    }
+
+    host.innerHTML = html;
+
+    $('#btnAddSys', host).onclick = () => openSystemModal(null);
+    const emptyBtn = $('#btnAddSysEmpty', host);
+    if (emptyBtn) emptyBtn.onclick = () => openSystemModal(null);
+
+    host.querySelectorAll('[data-view-sys]').forEach(b => {
+      b.onclick = () => { location.hash = '#/system/' + encodeURIComponent(b.dataset.viewSys); };
+    });
+    host.querySelectorAll('[data-edit-sys]').forEach(b => {
+      b.onclick = () => {
+        const sys = state.systems.find(x => x.id === b.dataset.editSys);
+        if (sys) openSystemModal(sys);
+      };
+    });
+    host.querySelectorAll('[data-del-sys]').forEach(b => {
+      b.onclick = async () => {
+        const sys = state.systems.find(x => x.id === b.dataset.delSys);
+        if (!sys) return;
+        if (!confirm('«' + sys.title + '» хичээлийг устгах уу?')) return;
+        const { error } = await sb.from('training_systems').delete().eq('id', sys.id);
+        if (error) { toast(error.message, 'err'); return; }
+        await loadPortalData(true);
+        toast('Хичээл устгагдлаа', 'ok');
+        renderAdmin();
+      };
+    });
+  }
+
+  function renderAdminQuestions() {
+    const host = $('#adminTabHost', mainEl);
+    const filtered = state.questions.filter(q => {
+      if (state.adminQFilter === 'unanswered' && q.admin_reply) return false;
+      if (state.adminQFilter === 'answered' && !q.admin_reply) return false;
+      if (state.adminQSystem !== 'all' && q.system_id !== state.adminQSystem) return false;
+      return true;
+    });
+
+    const sysMap = Object.fromEntries(state.systems.map(s => [s.id, s.title]));
+
+    host.innerHTML =
+      '<div class="line" style="margin-bottom:18px">' +
+        '<div class="filter-pills" style="margin:0">' +
+          [['all', 'Бүгд'], ['unanswered', 'Хариулаагүй'], ['answered', 'Хариулсан']].map(([k, lbl]) =>
+            '<button type="button" class="pill-btn ' + (state.adminQFilter === k ? 'on' : '') + '" data-qf="' + k + '">' + lbl + '</button>'
+          ).join('') +
+        '</div>' +
+        '<select id="admQSys" aria-label="Хичээлээр шүүх">' +
+          '<option value="all">Бүх хичээл</option>' +
+          state.systems.map(s =>
+            '<option value="' + esc(s.id) + '"' + (state.adminQSystem === s.id ? ' selected' : '') + '>' + esc(s.title) + '</option>'
+          ).join('') +
+        '</select>' +
+      '</div>' +
+      (filtered.length
+        ? filtered.map(q =>
+            '<div class="box admin-q-card">' +
+              '<div class="qa-meta">' +
+                '<div><strong>' + esc(q.asker_name || 'Суралцагч') + '</strong> · <small>' + esc(sysMap[q.system_id] || 'Хичээл') + '</small></div>' +
+                '<div class="row-actions">' +
+                  '<small>' + esc(formatUbDateTime(q.created_at)) + '</small>' +
+                  (q.admin_reply ? '<span class="badge-done">Хариулсан</span>' : '<span class="badge-pending">Хүлээгдэж буй</span>') +
+                  '<button type="button" class="btn-danger btn-sm" data-delq="' + esc(q.id) + '">Устгах</button>' +
+                '</div>' +
+              '</div>' +
+              '<p class="qa-text">' + esc(q.question) + '</p>' +
+              '<div class="admin-q-reply-form">' +
+                '<textarea data-reply-for="' + esc(q.id) + '" placeholder="Албан ёсны хариултаа бичнэ үү…">' + esc(q.admin_reply || '') + '</textarea>' +
+                '<button type="button" data-save-reply="' + esc(q.id) + '">Хариулт хадгалах</button>' +
+              '</div>' +
+            '</div>'
+          ).join('')
+        : '<div class="box empty-box"><div class="k">Асуулт, хариулт</div><h2>Асуулт олдсонгүй</h2><p>Энэ шүүлтүүрт тохирох асуулт одоогоор алга байна.</p></div>');
+
+    host.querySelectorAll('[data-qf]').forEach(btn => {
+      btn.onclick = () => { state.adminQFilter = btn.dataset.qf; renderAdminQuestions(); };
+    });
+    const sel = $('#admQSys', host);
+    if (sel) sel.onchange = () => { state.adminQSystem = sel.value; renderAdminQuestions(); };
+
+    host.querySelectorAll('[data-save-reply]').forEach(btn => {
+      btn.onclick = async () => {
+        const qid = btn.dataset.saveReply;
+        const ta = host.querySelector('[data-reply-for="' + qid + '"]');
+        const reply = (ta ? ta.value : '').trim();
+        if (!reply) { toast('Хариулт бичнэ үү', 'err'); return; }
+        btn.disabled = true;
+        btn.textContent = 'Хадгалж байна…';
+        const { error } = await sb.from('training_questions').update({
+          admin_reply: reply,
+          replied_at: new Date().toISOString()
+        }).eq('id', qid);
+        if (error) {
+          toast(error.message, 'err');
+          btn.disabled = false;
+          btn.textContent = 'Хариулт хадгалах';
+          return;
+        }
+        await loadPortalData(true);
+        toast('Хариулт хадгалагдлаа', 'ok');
+        renderAdmin();
+      };
+    });
+
+    host.querySelectorAll('[data-delq]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm('Энэ асуултыг устгах уу?')) return;
+        const { error } = await sb.from('training_questions').delete().eq('id', btn.dataset.delq);
+        if (error) { toast(error.message, 'err'); return; }
+        await loadPortalData(true);
+        toast('Асуулт устгагдлаа', 'ok');
+        renderAdmin();
+      };
+    });
+  }
+
+  // ---------- Admin Training Report + CSV ----------
+  function renderAdminReport() {
+    const host = $('#adminTabHost', mainEl);
+    const myVersion = state.routeVersion;
+
+    host.innerHTML =
+      '<div class="report-presets">' +
+        [['7d', 'Сүүлийн 7 хоног'], ['30d', 'Сүүлийн 30 хоног'], ['all', 'Бүх хугацаа']].map(([k, lbl]) =>
+          '<button type="button" class="pill-btn ' + (state.reportPreset === k ? 'on' : '') + '" data-preset="' + k + '">' + lbl + '</button>'
+        ).join('') +
+      '</div>' +
+      '<div class="report-controls">' +
+        '<label>Эхлэх огноо<input type="date" id="repFrom" value="' + esc(state.reportFrom) + '"></label>' +
+        '<label>Дуусах огноо<input type="date" id="repUntil" value="' + esc(state.reportUntil) + '"></label>' +
+        '<button type="button" id="btnRepFilter">Шүүх</button>' +
+        '<button type="button" class="alt" id="btnRepCsv" disabled>CSV татах</button>' +
+      '</div>' +
+      '<small>Улаанбаатарын цагаар (UTC+8) тооцно. Бүртгэлийн тоог сонгосон хугацааны эцсээр харуулна.</small>' +
+      '<div id="repResult" style="margin-top:18px"><small>Тайлан бэлтгэж байна…</small></div>';
+
+    const fromEl = $('#repFrom', host);
+    const untilEl = $('#repUntil', host);
+    const csvBtn = $('#btnRepCsv', host);
+    const resultEl = $('#repResult', host);
+
+    host.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.onclick = () => {
+        const p = btn.dataset.preset;
+        state.reportPreset = p;
+        if (p === '7d') { state.reportFrom = ubDateStr(-6); state.reportUntil = ubDateStr(0); }
+        else if (p === '30d') { state.reportFrom = ubDateStr(-29); state.reportUntil = ubDateStr(0); }
+        else { state.reportFrom = ''; state.reportUntil = ''; }
+        fromEl.value = state.reportFrom;
+        untilEl.value = state.reportUntil;
+        host.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', b === btn));
+        loadReport();
+      };
+    });
+
+    const loadReport = async () => {
+      const fromDay = fromEl.value || '';
+      const untilDay = untilEl.value || '';
+      state.reportFrom = fromDay;
+      state.reportUntil = untilDay;
+      if (fromDay && untilDay && fromDay > untilDay) {
+        resultEl.innerHTML = '<div class="msg-err">Огнооны дарааллыг шалгана уу (эхлэх огноо дуусах огнооноос өмнө байх ёстой).</div>';
+        csvBtn.disabled = true;
+        return;
+      }
+
+      csvBtn.disabled = true;
+      resultEl.innerHTML = '<small>Тайлан бэлтгэж байна…</small>';
+
+      try {
+        const dailyQuery = sb.from('training_daily_watch').select('user_id, system_id, watch_day, spent_ms');
+        if (fromDay) dailyQuery.gte('watch_day', fromDay);
+        if (untilDay) dailyQuery.lte('watch_day', untilDay);
+
+        const [learnersRes, actRes, dailyRes] = await Promise.all([
+          sb.from('training_learners').select('*').order('created_at', { ascending: false }),
+          sb.from('training_activity').select('*'),
+          dailyQuery
+        ]);
+
+        if (myVersion !== state.routeVersion || !resultEl.isConnected) return;
+        if (learnersRes.error) throw learnersRes.error;
+        if (actRes.error) throw actRes.error;
+        if (dailyRes.error) throw dailyRes.error;
+
+        const learners = learnersRes.data || [];
+        const activities = actRes.data || [];
+        const dailies = dailyRes.data || [];
+        const sysMap = Object.fromEntries(state.systems.map(s => [s.id, s.title]));
+
+        const rangeSpent = new Map();
+        for (const d of dailies) {
+          const key = d.user_id + '|' + d.system_id;
+          rangeSpent.set(key, (rangeSpent.get(key) || 0) + (Number(d.spent_ms) || 0));
+        }
+
+        const fromUtcMs = fromDay ? (Date.parse(fromDay + 'T00:00:00Z') - 8 * 3600 * 1000) : 0;
+        const untilUtcMs = untilDay ? (Date.parse(untilDay + 'T23:59:59.999Z') - 8 * 3600 * 1000) : Number.MAX_SAFE_INTEGER;
+
+        const eligibleLearners = learners.filter(l => {
+          const c = l.created_at ? Date.parse(l.created_at) : 0;
+          return c <= untilUtcMs;
+        });
+
+        const newLearnersCount = eligibleLearners.filter(l => {
+          const c = l.created_at ? Date.parse(l.created_at) : 0;
+          return c >= fromUtcMs && c <= untilUtcMs;
+        }).length;
+
+        const actByUser = new Map();
+        for (const a of activities) {
+          if (!actByUser.has(a.user_id)) actByUser.set(a.user_id, []);
+          actByUser.get(a.user_id).push(a);
+        }
+
+        const rows = [];
+        for (const l of eligibleLearners) {
+          const uActs = actByUser.get(l.user_id) || [];
+          if (!uActs.length) {
+            rows.push({
+              user_id: l.user_id,
+              name: l.full_name || '—',
+              phone: l.phone || '—',
+              email: l.email || '—',
+              created_at: l.created_at,
+              last_login_at: l.last_login_at,
+              system_id: null,
+              lesson: '—',
+              spent_ms: 0,
+              watched_pct: 0,
+              updated_at: null,
+              completed_at: null
+            });
+          } else {
+            for (const a of uActs) {
+              const key = l.user_id + '|' + a.system_id;
+              const spent = (fromDay || untilDay) ? (rangeSpent.get(key) || 0) : (Number(a.spent_ms) || 0);
+              rows.push({
+                user_id: l.user_id,
+                name: l.full_name || '—',
+                phone: l.phone || '—',
+                email: l.email || '—',
+                created_at: l.created_at,
+                last_login_at: l.last_login_at,
+                system_id: a.system_id,
+                lesson: sysMap[a.system_id] || 'Устсан хичээл',
+                spent_ms: spent,
+                watched_pct: Number(a.watched_pct) || 0,
+                updated_at: a.updated_at,
+                completed_at: a.completed_at
+              });
+            }
+          }
+        }
+
+        const watchedUsers = new Set(rows.filter(r => r.spent_ms > 0).map(r => r.user_id)).size;
+        const totalSpent = rows.reduce((s, r) => s + (r.spent_ms || 0), 0);
+        const watchedLessonTypes = new Set(rows.filter(r => r.spent_ms > 0 && r.system_id).map(r => r.system_id)).size;
+        const completedCount = rows.filter(r => {
+          if (!r.completed_at) return false;
+          const t = Date.parse(r.completed_at);
+          return t >= fromUtcMs && t <= untilUtcMs;
+        }).length;
+
+        const kpis = [
+          ['Нийт бүртгэл', eligibleLearners.length],
+          ['Шинэ бүртгэл', newLearnersCount],
+          ['Хичээл үзсэн хүн', watchedUsers],
+          ['Нийт үзсэн хугацаа', formatDurationMs(totalSpent)],
+          ['Үзсэн хичээлийн төрөл', watchedLessonTypes],
+          ['Дуусгасан хичээл', completedCount]
+        ];
+
+        const headers = ['Нэр', 'Утас', 'Имэйл', 'Бүртгүүлсэн', 'Сүүлд нэвтэрсэн', 'Хичээл', 'Үзсэн хугацаа', 'Хувь', 'Сүүлд үзсэн', 'Дуусгасан огноо'];
+        const csvTable = [
+          headers,
+          ...rows.map(r => [
+            r.name,
+            r.phone,
+            r.email,
+            formatUbDateTime(r.created_at),
+            formatUbDateTime(r.last_login_at),
+            r.lesson,
+            formatDurationMs(r.spent_ms),
+            r.system_id ? (r.watched_pct + '%') : '—',
+            formatUbDateTime(r.updated_at),
+            formatUbDateTime(r.completed_at)
+          ])
+        ];
+
+        resultEl.innerHTML =
+          '<div class="kpi-grid">' +
+            kpis.map(([k, v]) => '<div class="box"><small>' + esc(k) + '</small><h2>' + esc(v) + '</h2></div>').join('') +
+          '</div>' +
+          (rows.length
+            ? '<div class="scroll"><table>' +
+                '<tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
+                rows.map(r =>
+                  '<tr>' +
+                    '<td><strong>' + esc(r.name) + '</strong></td>' +
+                    '<td>' + esc(r.phone) + '</td>' +
+                    '<td>' + esc(r.email) + '</td>' +
+                    '<td>' + esc(formatUbDateTime(r.created_at)) + '</td>' +
+                    '<td>' + esc(formatUbDateTime(r.last_login_at)) + '</td>' +
+                    '<td>' + esc(r.lesson) + '</td>' +
+                    '<td>' + esc(formatDurationMs(r.spent_ms)) + '</td>' +
+                    '<td>' + (r.system_id ? esc(r.watched_pct + '%') : '—') + '</td>' +
+                    '<td>' + esc(formatUbDateTime(r.updated_at)) + '</td>' +
+                    '<td>' + esc(formatUbDateTime(r.completed_at)) + '</td>' +
+                  '</tr>'
+                ).join('') +
+              '</table></div>'
+            : '<div class="box empty-box"><div class="k">Тайлан</div><h2>Одоогоор бүртгэл алга байна</h2><p>Суралцагчид нэвтэрч хичээл үзэж эхлэхэд дэлгэрэнгүй тайлан энд харагдана.</p></div>');
+
+        csvBtn.disabled = false;
+        csvBtn.onclick = () => {
+          const csvBody = '\ufeff' + csvTable.map(row =>
+            row.map(cell => '"' + String(cell ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"').join(',')
+          ).join('\r\n');
+          const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.download = 'surgalt-tailan-' + ubDateStr(0) + '.csv';
+          a.href = url;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          toast('CSV тайлан татагдлаа', 'ok');
+        };
+      } catch (e) {
+        resultEl.innerHTML = '<div class="msg-err">' + esc(e.message || 'Тайлан ачаалахад алдаа гарлаа') + '</div>';
+      }
+    };
+
+    $('#btnRepFilter', host).onclick = () => {
+      state.reportPreset = 'custom';
+      host.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('on'));
+      loadReport();
+    };
+    loadReport();
+  }
+
+  // ---------- Modals ----------
+  let modalCleanup = null;
+
+  function openModal(html, onClose) {
+    modalCleanup = onClose || null;
+    modalRoot.innerHTML = html;
+    modalRoot.hidden = false;
+    document.body.style.overflow = 'hidden';
+    modalRoot.onclick = e => {
+      if (e.target === modalRoot || e.target.closest('[data-close]')) closeModal();
+    };
+  }
+
+  function closeModal() {
+    if (modalCleanup) {
+      const fn = modalCleanup;
+      modalCleanup = null;
+      try { fn(); } catch (_) {}
+    }
+    modalRoot.hidden = true;
+    modalRoot.innerHTML = '';
+    document.body.style.overflow = '';
+  }
+
+  function openAdminLoginModal() {
     openModal(
-      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="sysModTitle">' +
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admModTitle">' +
         '<div class="modal-head">' +
-          '<h2 id="sysModTitle">' + (isEdit ? 'Систем засах' : 'Шинэ систем нэмэх') + '</h2>' +
+          '<h2 id="admModTitle">Админ нэвтрэх</h2>' +
           '<button type="button" class="modal-close" data-close aria-label="Хаах">×</button>' +
         '</div>' +
-        '<form id="sysForm">' +
-          '<div class="field">' +
-            '<label for="sysTitle">Системийн нэр</label>' +
-            '<input id="sysTitle" class="input" type="text" required value="' + esc(existing ? existing.title : '') + '" placeholder="Жнь: E-Mongolia">' +
-          '</div>' +
-          '<div class="form-grid-2">' +
-            '<div class="field">' +
-              '<label for="sysCat">Ангилал</label>' +
-              '<select id="sysCat" class="select">' +
-                ['Иргэдэд','Аж ахуйн нэгжид','Төрийн албан хаагчдад'].map(c =>
-                  '<option value="' + esc(c) + '"' + (existing && existing.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'
-                ).join('') +
-              '</select>' +
-            '</div>' +
-            '<div class="field">' +
-              '<label for="sysDur">Хугацаа</label>' +
-              '<input id="sysDur" class="input" type="text" value="' + esc(existing ? existing.duration : '05:00') + '" placeholder="06:30">' +
-            '</div>' +
-          '</div>' +
-          '<div class="form-grid-2">' +
-            '<div class="field">' +
-              '<label for="sysIcon">Дүрс (Icon)</label>' +
-              '<select id="sysIcon" class="select">' +
-                icons.map(([k, lbl]) => '<option value="' + k + '"' + (existing && existing.icon === k ? ' selected' : '') + '>' + lbl + '</option>').join('') +
-              '</select>' +
-            '</div>' +
-            '<div class="field">' +
-              '<label for="sysOrder">Дараалал</label>' +
-              '<input id="sysOrder" class="input" type="number" value="' + esc(existing ? existing.sort_order : 100) + '">' +
-            '</div>' +
-          '</div>' +
-          '<div class="field vid-field">' +
-            '<label for="sysVideo" id="vidLabel">Видео сургалт</label>' +
-            '<div class="vid-seg" role="tablist" aria-label="Видео оруулах арга">' +
-              '<button type="button" class="vid-seg-btn on" role="tab" aria-selected="true" data-vmode="url" id="vidTabUrl">' + linkIcon() + 'Холбоос (URL)</button>' +
-              '<button type="button" class="vid-seg-btn" role="tab" aria-selected="false" data-vmode="file" id="vidTabFile">' + uploadIcon() + 'Файл хуулах</button>' +
-            '</div>' +
-            '<div class="vid-pane" id="vidPaneUrl" role="tabpanel" aria-labelledby="vidTabUrl">' +
-              '<input id="sysVideo" class="input" type="text" required value="' + esc(existing ? existing.video_url : 'assets/sample-intro.mp4') + '" placeholder="https://www.youtube.com/watch?v=...">' +
-              '<div class="hint">YouTube watch, youtu.be, Shorts, Vimeo эсвэл шууд .mp4 холбоос дэмжинэ.</div>' +
-            '</div>' +
-            '<div class="vid-pane" id="vidPaneFile" role="tabpanel" aria-labelledby="vidTabFile" hidden>' +
-              '<div class="vid-drop" id="vidDrop" tabindex="0" role="button" aria-label="Видео файл сонгох эсвэл чирж оруулах">' +
-                '<div class="vid-drop-ic">' + uploadIcon(26) + '</div>' +
-                '<div class="vid-drop-t">Видео файлаа энд чирж оруулна уу</div>' +
-                '<div class="vid-drop-s">эсвэл</div>' +
-                '<button type="button" class="btn btn-soft btn-sm" id="vidPickBtn">Файл сонгох</button>' +
-                '<div class="vid-drop-f">MP4, WebM, MOV · дээд хэмжээ 50 MB</div>' +
-              '</div>' +
-              '<input type="file" id="vidFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden>' +
-              '<div class="vid-status" id="vidStatus" hidden></div>' +
-              '<div class="vid-err" id="vidErr" role="alert" hidden></div>' +
-              '<div class="vid-preview" id="vidPreview" hidden>' +
-                '<div class="vid-prev-head">' +
-                  '<span class="vid-prev-badge">' + checkIcon() + '<span id="vidPrevLabel">Хуулсан видео</span></span>' +
-                  '<span class="vid-prev-meta" id="vidPrevMeta"></span>' +
-                '</div>' +
-                '<video id="vidPrevVideo" controls playsinline preload="metadata"></video>' +
-                '<div class="vid-prev-url" id="vidPrevUrl"></div>' +
-                '<div class="vid-prev-actions">' +
-                  '<button type="button" class="btn btn-soft btn-sm" id="vidReplaceBtn">Өөр файл сонгох</button>' +
-                  '<button type="button" class="btn btn-danger btn-sm" id="vidRemoveBtn">Арилгах</button>' +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="field">' +
-            '<label for="sysDesc">Товч тайлбар</label>' +
-            '<textarea id="sysDesc" class="textarea" rows="3" required>' + esc(existing ? existing.description : '') + '</textarea>' +
-          '</div>' +
-          '<div class="field">' +
-            '<label for="sysSteps">Гол алхмууд (мөр бүрт 1 алхам)</label>' +
-            '<textarea id="sysSteps" class="textarea" rows="3" placeholder="1-р алхам...&#10;2-р алхам...">' + esc(stepsText) + '</textarea>' +
-          '</div>' +
-          '<div class="modal-foot">' +
-            '<button type="button" class="btn btn-ghost" data-close>Болих</button>' +
-            '<button type="submit" class="btn btn-primary" id="sysSaveBtn">' + (isEdit ? 'Хадгалах' : 'Нэмэх') + '</button>' +
+        '<form id="admLoginForm">' +
+          '<label class="field-label">Нэвтрэх нэр эсвэл имэйл' +
+            '<input id="admEmail" type="text" autocomplete="username" placeholder="Жишээ: team" required>' +
+          '</label>' +
+          '<label class="field-label">Нууц үг' +
+            '<input id="admPass" type="password" autocomplete="current-password" required>' +
+          '</label>' +
+          '<div id="admLoginErr" class="msg-err" role="alert"></div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="alt" data-close>Болих</button>' +
+            '<button type="submit" id="btnAdmSubmit">Нэвтрэх</button>' +
           '</div>' +
         '</form>' +
       '</div>'
     );
 
-    // ---- Video source: URL / file upload ----
-    const vidUI = {
-      mode: 'url',
-      uploading: false,
-      uploadedUrl: '',
-      uploadedPath: '',
-      sessionUploads: []   // every file uploaded while this modal is open
+    const emailEl = $('#admEmail', modalRoot);
+    if (emailEl) emailEl.focus();
+
+    $('#admLoginForm', modalRoot).onsubmit = async e => {
+      e.preventDefault();
+      const rawUser = $('#admEmail', modalRoot).value.trim();
+      const password = $('#admPass', modalRoot).value;
+      const errEl = $('#admLoginErr', modalRoot);
+      const btn = $('#btnAdmSubmit', modalRoot);
+      errEl.textContent = '';
+
+      const domain = CFG.loginDomain || 'file-portal.local';
+      const email = rawUser.includes('@') ? rawUser : (rawUser + '@' + domain);
+      btn.disabled = true;
+      btn.textContent = 'Шалгаж байна…';
+
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error || !data || !data.user) {
+        errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.';
+        btn.disabled = false;
+        btn.textContent = 'Нэвтрэх';
+        return;
+      }
+      if (!isStaffUser(data.user)) {
+        await sb.auth.signOut();
+        errEl.textContent = 'Энэ бүртгэл админ эрхгүй байна.';
+        btn.disabled = false;
+        btn.textContent = 'Нэвтрэх';
+        return;
+      }
+
+      state.authUser = data.user;
+      state.adminUser = data.user;
+      state.isAdmin = true;
+      await loadPortalData(true);
+      closeModal();
+      toast('Админ эрхээр амжилттай нэвтэрлээ', 'ok');
+      location.hash = '#/admin';
+      renderRoute();
     };
-    const vidInput = $('#sysVideo');
-    const saveBtn = $('#sysSaveBtn');
-    const initialUrl = vidInput.value.trim();
+  }
 
-    function setSaveState() {
-      if (vidUI.uploading) {
-        saveBtn.disabled = true;
-        saveBtn.textContent = 'Видео хуулж байна…';
-      } else {
-        saveBtn.disabled = false;
-        saveBtn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
-      }
+  function openSystemModal(existing) {
+    const isEdit = Boolean(existing);
+    const stepsText = existing && Array.isArray(existing.steps) ? existing.steps.join('\n') : '';
+    const initialUrl = existing ? (existing.video_url || '') : '';
+    const startUpload = isStoredVideoUrl(initialUrl);
+
+    const vidUI = {
+      mode: startUpload ? 'upload' : 'url',
+      uploading: false,
+      sessionUploads: []
+    };
+
+    const cleanupOrphans = async (savedUrl) => {
+      const unused = vidUI.sessionUploads.filter(p => !savedUrl || (!savedUrl.endsWith('/' + p) && !savedUrl.includes('/' + p)));
+      if (!unused.length) return;
+      try { await sb.storage.from(VIDEO_BUCKET).remove(unused); } catch (_) {}
+    };
+
+    openModal(
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="sysModTitle">' +
+        '<div class="modal-head">' +
+          '<h2 id="sysModTitle">' + (isEdit ? 'Хичээл засах' : 'Шинэ хичээл нэмэх') + '</h2>' +
+          '<button type="button" class="modal-close" data-close aria-label="Хаах">×</button>' +
+        '</div>' +
+        '<form id="sysForm">' +
+          '<label class="field-label">Хичээлийн нэр <span class="req">*</span>' +
+            '<input id="sysTitle" type="text" required value="' + esc(existing ? existing.title : '') + '" placeholder="Жнь: E-Mongolia — Лавлагаа авах">' +
+          '</label>' +
+          '<div class="form-grid-2">' +
+            '<label class="field-label">Ангилал' +
+              '<select id="sysCat">' +
+                ['Иргэдэд', 'Аж ахуйн нэгжид', 'Төрийн албан хаагчдад'].map(c =>
+                  '<option value="' + esc(c) + '"' + (existing && existing.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'
+                ).join('') +
+              '</select>' +
+            '</label>' +
+            '<label class="field-label">Хугацаа' +
+              '<input id="sysDur" type="text" value="' + esc(existing ? (existing.duration || '') : '') + '" placeholder="Жнь: 03:45">' +
+            '</label>' +
+          '</div>' +
+          '<div class="form-grid-2">' +
+            '<label class="field-label">Дараалал' +
+              '<input id="sysOrder" type="number" value="' + esc(existing ? (existing.sort_order ?? 0) : (state.systems.length + 1)) + '">' +
+            '</label>' +
+            '<label class="field-label">Төлөв' +
+              '<select id="sysActive">' +
+                '<option value="true"' + (!existing || existing.is_active !== false ? ' selected' : '') + '>Идэвхтэй</option>' +
+                '<option value="false"' + (existing && existing.is_active === false ? ' selected' : '') + '>Нуусан</option>' +
+              '</select>' +
+            '</label>' +
+          '</div>' +
+          '<label class="field-label">Товч тайлбар' +
+            '<textarea id="sysDesc" rows="2" placeholder="Энэ видео хичээлээр юу сурах вэ?">' + esc(existing ? (existing.description || '') : '') + '</textarea>' +
+          '</label>' +
+          '<label class="field-label">Алхам бүрээр (мөр бүрт нэг алхам)' +
+            '<textarea id="sysSteps" rows="3" placeholder="1-р алхам&#10;2-р алхам">' + esc(stepsText) + '</textarea>' +
+          '</label>' +
+          '<div style="margin:16px 0">' +
+            '<strong style="display:block;font-size:14px;margin-bottom:8px">Видео эх сурвалж</strong>' +
+            '<div class="tabs vid-mode-tabs">' +
+              '<button type="button" id="vidTabUrl" class="' + (vidUI.mode === 'url' ? 'on' : '') + '">Холбоос (YouTube / MP4)</button>' +
+              '<button type="button" id="vidTabUpload" class="' + (vidUI.mode === 'upload' ? 'on' : '') + '">Файл хуулах (50 MB хүртэл)</button>' +
+            '</div>' +
+            '<div id="vidUrlPane" ' + (vidUI.mode === 'url' ? '' : 'hidden') + '>' +
+              '<input id="sysVideoUrl" type="url" placeholder="https://youtu.be/... эсвэл https://.../video.mp4" value="' + esc(initialUrl) + '" style="width:100%">' +
+            '</div>' +
+            '<div id="vidUploadPane" ' + (vidUI.mode === 'upload' ? '' : 'hidden') + '>' +
+              '<input id="vidFileInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov" hidden>' +
+              '<div class="vid-drop" id="vidDrop" tabindex="0" role="button">' +
+                '<strong>Видео файл сонгох эсвэл энд чирж тавих</strong>' +
+                '<p>MP4, WebM, MOV · дээд хэмжээ 50 MB</p>' +
+              '</div>' +
+              '<div id="vidStatus" class="vid-status" hidden></div>' +
+              '<div id="vidPreview" class="vid-preview" hidden></div>' +
+            '</div>' +
+            '<div id="vidErr" class="msg-err" role="alert"></div>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="alt" data-close>Болих</button>' +
+            '<button type="submit" id="btnSysSave">' + (isEdit ? 'Хадгалах' : 'Нэмэх') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>',
+      () => cleanupOrphans('')
+    );
+
+    const urlPane = $('#vidUrlPane', modalRoot);
+    const upPane = $('#vidUploadPane', modalRoot);
+    const tabUrl = $('#vidTabUrl', modalRoot);
+    const tabUp = $('#vidTabUpload', modalRoot);
+    const urlInput = $('#sysVideoUrl', modalRoot);
+    const fileInput = $('#vidFileInput', modalRoot);
+    const drop = $('#vidDrop', modalRoot);
+    const statusEl = $('#vidStatus', modalRoot);
+    const prevEl = $('#vidPreview', modalRoot);
+    const errEl = $('#vidErr', modalRoot);
+    const saveBtn = $('#btnSysSave', modalRoot);
+
+    const showPreview = (url, label) => {
+      prevEl.hidden = false;
+      prevEl.innerHTML =
+        '<div class="line"><small><strong>' + esc(label) + '</strong></small>' +
+        '<button type="button" class="alt btn-sm" id="btnClearVid">Өөр файл сонгох</button></div>' +
+        '<video controls playsinline preload="metadata" src="' + esc(url) + '"></video>';
+      $('#btnClearVid', prevEl).onclick = () => {
+        prevEl.hidden = true;
+        prevEl.innerHTML = '';
+        urlInput.value = isEdit ? initialUrl : '';
+      };
+    };
+
+    if (startUpload && initialUrl) {
+      showPreview(initialUrl, 'Одоо хадгалагдсан видео');
     }
 
-    function showVidErr(msg) {
-      const el = $('#vidErr');
-      if (!el) return;
-      if (!msg) { el.hidden = true; el.textContent = ''; return; }
-      el.textContent = msg;
-      el.hidden = false;
-    }
-
-    function showVidStatus(html) {
-      const el = $('#vidStatus');
-      if (!html) { el.hidden = true; el.innerHTML = ''; return; }
-      el.innerHTML = html;
-      el.hidden = false;
-    }
-
-    function showPreview(url, label, meta) {
-      $('#vidPrevVideo').src = url;
-      $('#vidPrevLabel').textContent = label || 'Хуулсан видео';
-      $('#vidPrevMeta').textContent = meta || '';
-      $('#vidPrevUrl').textContent = url;
-      $('#vidPreview').hidden = false;
-      $('#vidDrop').hidden = true;
-    }
-
-    function hidePreview() {
-      const v = $('#vidPrevVideo');
-      try { v.pause(); } catch (_) {}
-      v.removeAttribute('src');
-      try { v.load(); } catch (_) {}
-      $('#vidPreview').hidden = true;
-      $('#vidDrop').hidden = false;
-    }
-
-    function setVidMode(mode) {
+    const setMode = mode => {
       vidUI.mode = mode;
-      const isFile = mode === 'file';
-      $('#vidTabUrl').classList.toggle('on', !isFile);
-      $('#vidTabFile').classList.toggle('on', isFile);
-      $('#vidTabUrl').setAttribute('aria-selected', isFile ? 'false' : 'true');
-      $('#vidTabFile').setAttribute('aria-selected', isFile ? 'true' : 'false');
-      $('#vidPaneUrl').hidden = isFile;
-      $('#vidPaneFile').hidden = !isFile;
-      // A hidden required input would block native form validation
-      if (isFile) vidInput.removeAttribute('required'); else vidInput.setAttribute('required', '');
-      if (isFile && !vidUI.uploading && $('#vidPreview').hidden) {
-        const cur = vidInput.value.trim();
-        if (cur) showPreview(cur, isStoredVideoUrl(cur) ? 'Хуулсан видео' : 'Одоогийн видео', '');
-      }
-    }
+      tabUrl.classList.toggle('on', mode === 'url');
+      tabUp.classList.toggle('on', mode === 'upload');
+      urlPane.hidden = mode !== 'url';
+      upPane.hidden = mode !== 'upload';
+      errEl.textContent = '';
+    };
+    tabUrl.onclick = () => setMode('url');
+    tabUp.onclick = () => setMode('upload');
 
-    $('#vidTabUrl').addEventListener('click', () => setVidMode('url'));
-    $('#vidTabFile').addEventListener('click', () => setVidMode('file'));
-
-    // Editing a system whose video was uploaded earlier: open on the file tab with its preview
-    if (isEdit && isStoredVideoUrl(initialUrl)) setVidMode('file');
-
-    const fileInput = $('#vidFile');
-    const drop = $('#vidDrop');
-    const openPicker = () => { if (!vidUI.uploading) fileInput.click(); };
-    $('#vidPickBtn').addEventListener('click', e => { e.stopPropagation(); openPicker(); });
-    drop.addEventListener('click', openPicker);
-    drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(); } });
-    $('#vidReplaceBtn').addEventListener('click', openPicker);
-
-    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => {
-      e.preventDefault(); e.stopPropagation();
-      if (!vidUI.uploading) drop.classList.add('is-drag');
-    }));
-    ['dragleave', 'dragend'].forEach(ev => drop.addEventListener(ev, e => {
-      e.preventDefault(); e.stopPropagation();
-      drop.classList.remove('is-drag');
-    }));
-    drop.addEventListener('drop', e => {
-      e.preventDefault(); e.stopPropagation();
-      drop.classList.remove('is-drag');
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) handleVideoFile(f);
-    });
-    // Don't let the browser navigate away if a file is dropped outside the dropzone
-    ['dragover', 'drop'].forEach(ev => modalRoot.addEventListener(ev, e => {
-      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
-    }));
-
-    fileInput.addEventListener('change', () => {
-      const f = fileInput.files && fileInput.files[0];
-      fileInput.value = '';
-      if (f) handleVideoFile(f);
-    });
-
-    $('#vidRemoveBtn').addEventListener('click', () => {
-      if (vidUI.uploading) return;
-      vidUI.uploadedUrl = '';
-      vidUI.uploadedPath = '';
-      hidePreview();
-      showVidStatus('');
-      showVidErr('');
-      // Editing: go back to the system's previous video. New system: require a new source.
-      vidInput.value = isEdit ? initialUrl : '';
-    });
-
-    async function handleVideoFile(file) {
-      if (vidUI.uploading) return;
-      showVidErr('');
+    const handleFile = async file => {
+      if (!file || vidUI.uploading) return;
+      errEl.textContent = '';
       const ext = fileExt(file.name);
       const mimeOk = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'].includes(file.type);
-      const extOk = Boolean(VIDEO_EXT_MIME[ext]);
-      if (!(extOk && (mimeOk || !file.type || file.type === 'application/octet-stream'))) {
-        showVidErr('Зөвхөн MP4, WebM, MOV форматтай видео файл хуулах боломжтой. Сонгосон файл: ' + (file.name || 'тодорхойгүй'));
+      if (!VIDEO_EXT_MIME[ext]) {
+        errEl.textContent = 'Зөвхөн MP4, WebM, MOV форматтай видео файл хуулах боломжтой.';
         return;
       }
       if (file.size > VIDEO_MAX_BYTES) {
-        showVidErr('Файлын хэмжээ ' + formatBytes(file.size) + ' байна. 50 MB-аас их хэмжээтэй видео хуулах боломжгүй. Том хэмжээтэй видеог YouTube-д байршуулаад «Холбоос (URL)» хэсэгт холбоосыг нь оруулна уу.');
+        errEl.textContent = 'Файлын хэмжээ ' + formatBytes(file.size) + ' байна. 50 MB-аас их видеог YouTube-д байршуулаад холбоосыг нь оруулна уу.';
         return;
       }
-      if (!file.size) {
-        showVidErr('Сонгосон файл хоосон байна. Өөр файл сонгоно уу.');
-        return;
-      }
-
       const contentType = mimeOk ? file.type : VIDEO_EXT_MIME[ext];
       const path = 'systems/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '-' + safeVideoName(file.name);
 
       vidUI.uploading = true;
-      setSaveState();
-      showVidStatus(
-        '<span class="vid-spin" aria-hidden="true"></span>' +
-        '<span class="vid-status-txt"><b>Хуулж байна…</b><small>' + esc(file.name) + ' · ' + formatBytes(file.size) + '</small></span>'
-      );
+      saveBtn.disabled = true;
       drop.classList.add('is-busy');
+      statusEl.hidden = false;
+      statusEl.innerHTML = '<span class="vid-spin"></span><span>Хуулж байна… ' + esc(file.name) + ' (' + formatBytes(file.size) + ')</span>';
 
-      let uploadErr = null;
-      try {
-        const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, file, {
-          cacheControl: '3600',
-          upsert: false,
-          contentType
-        });
-        uploadErr = error;
-      } catch (ex) {
-        uploadErr = ex;
-      }
+      const { error } = await sb.storage.from(VIDEO_BUCKET).upload(path, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType
+      });
 
       vidUI.uploading = false;
-      setSaveState();
-
-      // Modal closed while uploading: discard the orphan upload
-      if (!$('#sysForm') || !document.body.contains(drop)) {
-        if (!uploadErr) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
-        return;
-      }
+      saveBtn.disabled = false;
       drop.classList.remove('is-busy');
-      showVidStatus('');
+      statusEl.hidden = true;
 
-      if (uploadErr) {
-        const m = String(uploadErr.message || uploadErr || '');
-        let msg = 'Видео хуулахад алдаа гарлаа: ' + m;
-        if (/exceeded|too large|maximum/i.test(m)) msg = 'Файлын хэмжээ 50 MB-аас их байна. Том видеог YouTube-д байршуулаад «Холбоос (URL)» хэсэгт холбоосыг нь оруулна уу.';
-        else if (/mime|not supported/i.test(m)) msg = 'Энэ төрлийн файлыг хуулах боломжгүй. MP4, WebM, MOV форматтай видео сонгоно уу.';
-        else if (/row-level|unauthorized|403|policy/i.test(m)) msg = 'Видео хуулах эрхгүй байна. Админ эрхээр дахин нэвтэрч оролдоно уу.';
-        showVidErr(msg);
+      if (!$('#sysForm', modalRoot)) {
+        if (!error) sb.storage.from(VIDEO_BUCKET).remove([path]).catch(() => {});
         return;
       }
-
+      if (error) {
+        errEl.textContent = 'Видео хуулахад алдаа гарлаа: ' + error.message;
+        return;
+      }
       const { data: pub } = sb.storage.from(VIDEO_BUCKET).getPublicUrl(path);
       const publicUrl = pub && pub.publicUrl ? pub.publicUrl : '';
-      if (!publicUrl) {
-        showVidErr('Видеоны холбоос үүсгэхэд алдаа гарлаа. Дахин оролдоно уу.');
-        return;
-      }
-
       vidUI.sessionUploads.push(path);
-      vidUI.uploadedUrl = publicUrl;
-      vidUI.uploadedPath = path;
-      vidInput.value = publicUrl;
-      showPreview(publicUrl, 'Амжилттай хуулагдлаа', file.name + ' · ' + formatBytes(file.size));
+      urlInput.value = publicUrl;
+      showPreview(publicUrl, 'Амжилттай хуулагдлаа · ' + file.name);
       toast('Видео амжилттай хуулагдлаа', 'ok');
-    }
+    };
 
-    // Delete session uploads that the saved system does not use
-    async function cleanupSessionUploads() {
-      const saved = vidInput.value.trim();
-      const unused = vidUI.sessionUploads.filter(p => !saved.endsWith('/' + p) && !saved.includes('/' + p));
-      if (!unused.length) return;
-      try { await sb.storage.from(VIDEO_BUCKET).remove(unused); } catch (_) {}
-    }
-
-    $('#sysForm').addEventListener('submit', async e => {
+    drop.onclick = () => fileInput.click();
+    drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('is-over'); };
+    drop.ondragleave = () => drop.classList.remove('is-over');
+    drop.ondrop = e => {
       e.preventDefault();
-      if (vidUI.uploading) {
-        toast('Видео хуулж дуустал түр хүлээнэ үү', 'err');
-        return;
-      }
-      if (!vidInput.value.trim()) {
-        if (vidUI.mode === 'file') {
-          showVidErr('Видео файлаа хуулна уу эсвэл «Холбоос (URL)» хэсэгт холбоос оруулна уу.');
-        } else {
-          vidInput.reportValidity();
-        }
-        return;
-      }
-      const btn = $('#sysSaveBtn');
-      btn.disabled = true;
-      btn.textContent = 'Хадгалж байна…';
+      drop.classList.remove('is-over');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    };
+    fileInput.onchange = () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (f) handleFile(f);
+      fileInput.value = '';
+    };
 
-      const title = $('#sysTitle').value.trim();
-      const steps = $('#sysSteps').value.split('\n').map(s => s.trim()).filter(Boolean);
+    $('#sysForm', modalRoot).onsubmit = async e => {
+      e.preventDefault();
+      if (vidUI.uploading) { toast('Видео хуулж дуустал түр хүлээнэ үү', 'err'); return; }
+      const title = $('#sysTitle', modalRoot).value.trim();
+      if (!title) return;
+      const steps = $('#sysSteps', modalRoot).value.split('\n').map(s => s.trim()).filter(Boolean);
+      const videoUrl = urlInput.value.trim();
+
       const payload = {
         title,
-        category: $('#sysCat').value,
-        duration: $('#sysDur').value.trim() || '05:00',
-        icon: $('#sysIcon').value,
-        sort_order: parseInt($('#sysOrder').value, 10) || 100,
-        video_url: $('#sysVideo').value.trim() || 'assets/sample-intro.mp4',
-        description: $('#sysDesc').value.trim(),
+        slug: isEdit ? existing.slug : slugify(title),
+        category: $('#sysCat', modalRoot).value,
+        duration: $('#sysDur', modalRoot).value.trim() || 'Видео',
+        sort_order: Number($('#sysOrder', modalRoot).value) || 0,
+        is_active: $('#sysActive', modalRoot).value === 'true',
+        description: $('#sysDesc', modalRoot).value.trim(),
         steps,
+        video_url: videoUrl,
+        icon: isEdit ? (existing.icon || 'globe') : 'globe',
         updated_at: new Date().toISOString()
       };
 
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Хадгалж байна…';
       let err;
       if (isEdit) {
         ({ error: err } = await sb.from('training_systems').update(payload).eq('id', existing.id));
       } else {
-        payload.slug = slugify(title);
         ({ error: err } = await sb.from('training_systems').insert(payload));
       }
-
       if (err) {
-        toast(err.message, 'err');
-        btn.disabled = false;
-        btn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
+        errEl.textContent = err.message;
+        saveBtn.disabled = false;
+        saveBtn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
         return;
       }
 
-      await cleanupSessionUploads();
-
+      await cleanupOrphans(videoUrl);
+      modalCleanup = null;
       await loadPortalData(true);
       closeModal();
-      toast(isEdit ? 'Системийн мэдээлэл шинэчлэгдлээ' : 'Шинэ систем нэмэгдлээ', 'ok');
-      renderRoute();
-    });
+      toast(isEdit ? 'Хичээл шинэчлэгдлээ' : 'Шинэ хичээл нэмэгдлээ', 'ok');
+      renderAdmin();
+    };
   }
 
-  // ---------- Global Events ----------
-  function closeMobileNav() {
-    const nav = $('#nav');
-    const burger = $('#burger');
-    if (nav) nav.classList.remove('open');
-    if (burger) burger.setAttribute('aria-expanded', 'false');
-  }
+  // ---------- Init ----------
+  async function init() {
+    const yearEl = $('#year');
+    if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
-  function bindGlobalEvents() {
-    $('#year').textContent = String(new Date().getFullYear());
-
-    window.addEventListener('scroll', () => {
-      const h = $('#siteHeader');
-      if (h) h.classList.toggle('scrolled', window.scrollY > 8);
-    }, { passive: true });
-
-    $('#burger').addEventListener('click', () => {
-      const nav = $('#nav');
-      const open = nav.classList.toggle('open');
-      $('#burger').setAttribute('aria-expanded', open ? 'true' : 'false');
-    });
-
-    $('#navAdminLogin').addEventListener('click', () => {
-      closeMobileNav();
-      openAdminLoginModal();
-    });
-
-    $('#navLogout').addEventListener('click', async () => {
-      closeMobileNav();
-      const wasEmail = state.phoneSession && state.phoneSession.method === 'email';
-      savePhoneSession(null);
-      savePendingProfile(null);
-      if (state.isAdmin || wasEmail || state.adminUser) { try { await sb.auth.signOut(); } catch (_) {} }
-      state.adminUser = null;
-      state.isAdmin = false;
-      state.otpStep = 'phone';
-      state.otpDemoCode = '';
-      state.otpError = '';
-      toast('Системээс гарлаа');
-      location.hash = '#/';
-      renderRoute();
-    });
-
-    window.addEventListener('keydown', e => {
+    window.addEventListener('hashchange', renderRoute);
+    document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !modalRoot.hidden) closeModal();
     });
 
-    window.addEventListener('hashchange', renderRoute);
-  }
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session && session.user) {
+        completeEmailLogin(session.user);
+      }
+    });
 
-  function consumeAuthRedirectError() {
-    const h = location.hash || '';
-    const q = location.search || '';
-    const src = h.includes('error=') ? h.replace(/^#/, '') : (q.includes('error=') ? q.replace(/^\?/, '') : '');
-    if (!src) return;
-    const params = new URLSearchParams(src);
-    const code = params.get('error_code') || '';
-    const desc = params.get('error_description') || '';
-    state.otpError = /expired/i.test(code + desc)
-      ? 'Баталгаажуулах холбоосын хугацаа дууссан байна. Мэдээллээ оруулаад дахин имэйл авна уу.'
-      : 'Имэйлээр баталгаажуулахад алдаа гарлаа. Дахин оролдоно уу.';
-    try { history.replaceState(null, '', location.pathname + location.search.replace(/[?&](error|error_code|error_description)=[^&]*/g, '').replace(/^&/, '?') + '#/'); } catch (_) {}
-  }
-
-  // ---------- Boot ----------
-  async function init() {
-    bindGlobalEvents();
-    consumeAuthRedirectError();
-    await syncAdminSession();
+    await syncAuthSession();
     await renderRoute();
   }
 
