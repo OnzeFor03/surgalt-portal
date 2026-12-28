@@ -7,6 +7,8 @@
   const PENDING_KEY = 'ttsuzg_pending_profile_v1';
   const LEARNER_TOKEN_KEY = 'ttsuzg_learner_token_v1';
   const RESUME_KEY_PREFIX = 'ttsuzg_resume_v1_';
+  const STEPS_KEY_PREFIX = 'ttsuzg_steps_v1_';
+  let svgUid = 0;
   const VIDEO_BUCKET = 'training-videos';
   const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
   const PDF_MAX_BYTES = 25 * 1024 * 1024;
@@ -185,11 +187,188 @@
 
   function categoryVisual(cat) {
     const key = String(cat || 'Ерөнхий');
-    if (/e-mongolia/i.test(key)) return { glow: 'rgba(37, 99, 235, 0.34)', code: 'E-MNG' };
-    if (/тоон|гарын үсэг/i.test(key)) return { glow: 'rgba(16, 185, 129, 0.3)', code: 'PKI / SIGN' };
-    if (/кибер|аюулгүй/i.test(key)) return { glow: 'rgba(217, 119, 6, 0.28)', code: 'SEC-OPS' };
-    if (/хурдан|khurdan/i.test(key)) return { glow: 'rgba(99, 102, 241, 0.32)', code: 'KHURDAN' };
-    return { glow: 'rgba(59, 130, 246, 0.26)', code: 'GOV-EDU' };
+    if (/e-mongolia/i.test(key)) return { kind: 'emongolia', glow: 'rgba(37, 99, 235, 0.34)', code: 'E-MONGOLIA' };
+    if (/тоон|гарын үсэг/i.test(key)) return { kind: 'pki', glow: 'rgba(99, 102, 241, 0.32)', code: 'PKI · SIGN' };
+    if (/кибер|аюулгүй/i.test(key)) return { kind: 'cyber', glow: 'rgba(16, 185, 129, 0.3)', code: 'SEC-OPS' };
+    if (/хурдан|khurdan/i.test(key)) return { kind: 'khurdan', glow: 'rgba(6, 182, 212, 0.32)', code: 'KHURDAN' };
+    return { kind: 'gov', glow: 'rgba(59, 130, 246, 0.26)', code: 'GOV-EDU' };
+  }
+
+  function renderAuthNetworkSvg() {
+    return (
+      '<svg class="auth-showcase-svg" viewBox="0 0 640 820" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="pulseGold" x1="0%" y1="0%" x2="100%" y2="0%">' +
+            '<stop offset="0%" stop-color="#f59e0b" stop-opacity="0"/>' +
+            '<stop offset="50%" stop-color="#fbbf24" stop-opacity="0.95"/>' +
+            '<stop offset="100%" stop-color="#fef3c7" stop-opacity="0"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="pulseBlue" x1="0%" y1="0%" x2="100%" y2="0%">' +
+            '<stop offset="0%" stop-color="#3b82f6" stop-opacity="0"/>' +
+            '<stop offset="50%" stop-color="#60a5fa" stop-opacity="0.9"/>' +
+            '<stop offset="100%" stop-color="#dbeafe" stop-opacity="0"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        '<path class="net-path-base" d="M -30 140 C 120 90, 260 220, 440 160 S 600 90, 680 150"/>' +
+        '<path class="net-pulse-gold" d="M -30 140 C 120 90, 260 220, 440 160 S 600 90, 680 150"/>' +
+        '<path class="net-path-base" d="M -40 420 C 140 350, 280 480, 460 390 S 590 320, 680 380"/>' +
+        '<path class="net-pulse-blue" d="M -40 420 C 140 350, 280 480, 460 390 S 590 320, 680 380"/>' +
+        '<path class="net-path-base" d="M 60 -20 C 160 180, 320 260, 410 470 S 540 690, 650 840"/>' +
+        '<path class="net-pulse-gold net-pulse-delay" d="M 60 -20 C 160 180, 320 260, 410 470 S 540 690, 650 840"/>' +
+        '<path class="net-path-base" d="M -20 680 C 150 610, 310 660, 490 570 S 610 510, 670 540"/>' +
+        '<path class="net-pulse-blue net-pulse-delay" d="M -20 680 C 150 610, 310 660, 490 570 S 610 510, 670 540"/>' +
+        '<g>' +
+          '<circle class="net-node" cx="156" cy="148" r="3" fill="#fbbf24"/>' +
+          '<circle cx="156" cy="148" r="8" fill="none" stroke="rgba(251,191,36,0.22)" stroke-width="1"/>' +
+          '<circle class="net-node net-node-d2" cx="440" cy="160" r="2.8" fill="#60a5fa"/>' +
+          '<circle cx="440" cy="160" r="7.5" fill="none" stroke="rgba(96,165,250,0.22)" stroke-width="1"/>' +
+          '<circle class="net-node net-node-d3" cx="352" cy="422" r="3" fill="#60a5fa"/>' +
+          '<circle cx="352" cy="422" r="9" fill="none" stroke="rgba(96,165,250,0.2)" stroke-width="1"/>' +
+          '<circle class="net-node" cx="490" cy="570" r="2.8" fill="#fbbf24"/>' +
+          '<circle cx="490" cy="570" r="8" fill="none" stroke="rgba(251,191,36,0.2)" stroke-width="1"/>' +
+        '</g>' +
+      '</svg>'
+    );
+  }
+
+  function renderCategoryThumbSvg(category, opts = {}) {
+    const vis = categoryVisual(category);
+    const id = 'th' + (++svgUid);
+    const mono = opts.mini ? '' : '<text x="16" y="164" fill="rgba(255,255,255,0.34)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="600" letter-spacing="1.4">' + esc(vis.code) + '</text>';
+
+    if (vis.kind === 'emongolia') {
+      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#081329"/><stop offset="100%" stop-color="#0f2957"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="72%" cy="28%" r="55%"><stop offset="0%" stop-color="#3b82f6" stop-opacity="0.34"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>' +
+        '</defs>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
+        '<g stroke="rgba(255,255,255,0.05)" stroke-width="1">' +
+          '<line x1="0" y1="45" x2="320" y2="45"/><line x1="0" y1="90" x2="320" y2="90"/><line x1="0" y1="135" x2="320" y2="135"/>' +
+          '<line x1="80" y1="0" x2="80" y2="180"/><line x1="160" y1="0" x2="160" y2="180"/><line x1="240" y1="0" x2="240" y2="180"/>' +
+        '</g>' +
+        '<rect x="78" y="34" width="164" height="106" rx="8" fill="rgba(15,23,42,0.55)" stroke="rgba(147,197,253,0.28)" stroke-width="1"/>' +
+        '<line x1="78" y1="52" x2="242" y2="52" stroke="rgba(147,197,253,0.2)" stroke-width="1"/>' +
+        '<circle cx="90" cy="43" r="2.2" fill="#60a5fa"/><circle cx="99" cy="43" r="2.2" fill="rgba(255,255,255,0.28)"/><circle cx="108" cy="43" r="2.2" fill="rgba(255,255,255,0.18)"/>' +
+        '<rect x="92" y="64" width="52" height="62" rx="5" fill="rgba(37,99,235,0.18)" stroke="rgba(96,165,250,0.4)" stroke-width="1"/>' +
+        '<circle cx="118" cy="84" r="9" fill="none" stroke="#93c5fd" stroke-width="1.5"/>' +
+        '<path d="M104 114c2-9 26-9 28 0" fill="none" stroke="#93c5fd" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<rect x="156" y="68" width="72" height="7" rx="3.5" fill="rgba(255,255,255,0.28)"/>' +
+        '<rect x="156" y="83" width="54" height="5" rx="2.5" fill="rgba(147,197,253,0.28)"/>' +
+        '<rect x="156" y="96" width="66" height="5" rx="2.5" fill="rgba(255,255,255,0.14)"/>' +
+        '<rect x="156" y="112" width="44" height="14" rx="4" fill="rgba(59,130,246,0.35)" stroke="rgba(147,197,253,0.5)" stroke-width="1"/>' +
+        '<circle cx="250" cy="42" r="14" fill="rgba(251,191,36,0.12)" stroke="rgba(251,191,36,0.45)" stroke-width="1"/>' +
+        '<path d="M245 42l3.5 3.5 6.5-7" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        mono +
+      '</svg></div>';
+    }
+
+    if (vis.kind === 'pki') {
+      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0d1126"/><stop offset="100%" stop-color="#1e1b4b"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="50%" cy="50%" r="52%"><stop offset="0%" stop-color="#6366f1" stop-opacity="0.34"/><stop offset="100%" stop-color="#6366f1" stop-opacity="0"/></radialGradient>' +
+        '</defs>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
+        '<circle cx="160" cy="90" r="66" fill="none" stroke="rgba(165,180,252,0.14)" stroke-width="1" stroke-dasharray="4 5"/>' +
+        '<circle cx="160" cy="90" r="46" fill="none" stroke="rgba(165,180,252,0.22)" stroke-width="1"/>' +
+        '<circle cx="160" cy="90" r="28" fill="rgba(99,102,241,0.14)" stroke="rgba(199,210,254,0.35)" stroke-width="1.2"/>' +
+        '<g stroke="#c7d2fe" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+          '<circle cx="144" cy="90" r="10"/>' +
+          '<line x1="154" y1="90" x2="186" y2="90"/>' +
+          '<line x1="176" y1="90" x2="176" y2="98"/>' +
+          '<line x1="184" y1="90" x2="184" y2="96"/>' +
+        '</g>' +
+        '<circle cx="222" cy="54" r="13" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.55)" stroke-width="1"/>' +
+        '<path d="M217 54l3.5 3.5 6.5-7" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<line x1="40" y1="90" x2="94" y2="90" stroke="rgba(165,180,252,0.16)" stroke-width="1"/>' +
+        '<line x1="226" y1="90" x2="280" y2="90" stroke="rgba(165,180,252,0.16)" stroke-width="1"/>' +
+        mono +
+      '</svg></div>';
+    }
+
+    if (vis.kind === 'cyber') {
+      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#091514"/><stop offset="100%" stop-color="#112b26"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="50%" cy="48%" r="55%"><stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/><stop offset="100%" stop-color="#10b981" stop-opacity="0"/></radialGradient>' +
+        '</defs>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
+        '<g stroke="rgba(52,211,153,0.08)" stroke-width="1" fill="none">' +
+          '<path d="M0 30 L320 150"/><path d="M0 150 L320 30"/>' +
+          '<circle cx="160" cy="90" r="68"/><circle cx="160" cy="90" r="48" stroke-dasharray="3 6"/>' +
+        '</g>' +
+        '<path d="M160 40 L200 56 V92 C200 118 182 136 160 144 C138 136 120 118 120 92 V56 Z" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.62)" stroke-width="1.5"/>' +
+        '<rect x="148" y="84" width="24" height="20" rx="4" fill="rgba(15,23,42,0.7)" stroke="#fbbf24" stroke-width="1.5"/>' +
+        '<path d="M153 84v-6a7 7 0 0 1 14 0v6" fill="none" stroke="#fbbf24" stroke-width="1.5"/>' +
+        '<circle cx="160" cy="94" r="2.2" fill="#fbbf24"/>' +
+        '<circle cx="88" cy="60" r="3" fill="#34d399" opacity="0.65"/><circle cx="236" cy="118" r="3" fill="#fbbf24" opacity="0.65"/>' +
+        mono +
+      '</svg></div>';
+    }
+
+    if (vis.kind === 'khurdan') {
+      return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#07182b"/><stop offset="100%" stop-color="#0d3459"/></linearGradient>' +
+          '<radialGradient id="' + id + 'gl" cx="65%" cy="40%" r="55%"><stop offset="0%" stop-color="#06b6d4" stop-opacity="0.32"/><stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>' +
+        '</defs>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
+        '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
+        '<g fill="none" stroke-linecap="round">' +
+          '<path d="M24 128 C96 128, 118 54, 210 54 L296 54" stroke="rgba(34,211,238,0.45)" stroke-width="2"/>' +
+          '<path d="M24 142 C110 142, 134 78, 224 78 L296 78" stroke="rgba(96,165,250,0.32)" stroke-width="1.5"/>' +
+          '<path d="M24 108 C88 108, 110 102, 296 102" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>' +
+        '</g>' +
+        '<circle cx="136" cy="92" r="6" fill="#07182b" stroke="#22d3ee" stroke-width="2"/>' +
+        '<circle cx="210" cy="54" r="5" fill="#22d3ee"/>' +
+        '<circle cx="224" cy="78" r="4" fill="#60a5fa"/>' +
+        mono +
+      '</svg></div>';
+    }
+
+    return '<div class="thumb-svg-wrap"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1220"/><stop offset="100%" stop-color="#172542"/></linearGradient>' +
+        '<radialGradient id="' + id + 'gl" cx="35%" cy="30%" r="60%"><stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>' +
+      '</defs>' +
+      '<rect width="320" height="180" fill="url(#' + id + 'bg)"/>' +
+      '<rect width="320" height="180" fill="url(#' + id + 'gl)"/>' +
+      '<g stroke="rgba(255,255,255,0.06)" stroke-width="1">' +
+        '<line x1="0" y1="60" x2="320" y2="60"/><line x1="0" y1="120" x2="320" y2="120"/>' +
+        '<line x1="106" y1="0" x2="106" y2="180"/><line x1="214" y1="0" x2="214" y2="180"/>' +
+      '</g>' +
+      '<rect x="106" y="42" width="108" height="96" rx="8" fill="rgba(15,23,42,0.55)" stroke="rgba(147,197,253,0.3)" stroke-width="1"/>' +
+      '<rect x="122" y="58" width="52" height="6" rx="3" fill="rgba(255,255,255,0.28)"/>' +
+      '<rect x="122" y="72" width="76" height="5" rx="2.5" fill="rgba(147,197,253,0.25)"/>' +
+      '<rect x="122" y="84" width="64" height="5" rx="2.5" fill="rgba(255,255,255,0.14)"/>' +
+      '<rect x="122" y="102" width="76" height="20" rx="5" fill="rgba(59,130,246,0.22)" stroke="rgba(147,197,253,0.38)" stroke-width="1"/>' +
+      mono +
+    '</svg></div>';
+  }
+
+  function renderEmptyStateSvg(isFiltered) {
+    if (isFiltered) {
+      return '<svg class="empty-illus" width="84" height="64" viewBox="0 0 84 64" fill="none" aria-hidden="true">' +
+        '<rect x="10" y="10" width="52" height="38" rx="6" fill="#f4f4f5" stroke="#d4d4d8" stroke-width="1.2"/>' +
+        '<line x1="20" y1="22" x2="48" y2="22" stroke="#d4d4d8" stroke-width="2" stroke-linecap="round"/>' +
+        '<line x1="20" y1="30" x2="38" y2="30" stroke="#e4e4e7" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle cx="58" cy="40" r="13" fill="#ffffff" stroke="#a1a1aa" stroke-width="1.5"/>' +
+        '<line x1="67.5" y1="49.5" x2="75" y2="57" stroke="#71717a" stroke-width="2" stroke-linecap="round"/>' +
+        '<line x1="54" y1="36" x2="62" y2="44" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<line x1="62" y1="36" x2="54" y2="44" stroke="#a1a1aa" stroke-width="1.5" stroke-linecap="round"/>' +
+      '</svg>';
+    }
+    return '<svg class="empty-illus" width="88" height="66" viewBox="0 0 88 66" fill="none" aria-hidden="true">' +
+      '<rect x="12" y="12" width="64" height="42" rx="7" fill="#f4f4f5" stroke="#d4d4d8" stroke-width="1.2"/>' +
+      '<rect x="20" y="20" width="48" height="26" rx="4" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>' +
+      '<circle cx="44" cy="33" r="9" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>' +
+      '<path d="M42 29.5l6 3.5-6 3.5v-7z" fill="#2563eb"/>' +
+      '<line x1="24" y1="60" x2="64" y2="60" stroke="#e4e4e7" stroke-width="2" stroke-linecap="round"/>' +
+    '</svg>';
   }
 
   function formatBytes(n) {
@@ -227,9 +406,8 @@
     el.textContent = msg;
     toastHost.appendChild(el);
     setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transition = 'opacity 160ms ease';
-      setTimeout(() => el.remove(), 180);
+      el.classList.add('leaving');
+      setTimeout(() => el.remove(), 200);
     }, 3500);
   }
 
@@ -287,6 +465,18 @@
       const map = raw ? JSON.parse(raw) : {};
       map[sysId] = { pos: Math.max(0, Math.floor(posSec || 0)), dur: Math.max(0, Math.floor(durSec || 0)), at: Date.now() };
       localStorage.setItem(key, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function loadCheckedSteps(sysId) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STEPS_KEY_PREFIX + resumeOwnerKey() + '_' + sysId) || '[]');
+      return new Set(Array.isArray(raw) ? raw.map(Number).filter(Number.isInteger) : []);
+    } catch (_) { return new Set(); }
+  }
+  function saveCheckedSteps(sysId, set) {
+    try {
+      localStorage.setItem(STEPS_KEY_PREFIX + resumeOwnerKey() + '_' + sysId, JSON.stringify(Array.from(set).sort((a, b) => a - b)));
     } catch (_) {}
   }
 
@@ -660,6 +850,7 @@
       '<aside class="auth-showcase" aria-label="Платформын танилцуулга">' +
         '<div class="auth-showcase-bg" aria-hidden="true"></div>' +
         '<div class="auth-showcase-grid" aria-hidden="true"></div>' +
+        renderAuthNetworkSvg() +
         '<div class="auth-showcase-top"><div class="auth-org-badge"><img src="assets/emblem.svg" width="32" height="32" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний<br>зохицуулалтын газар</span></div></div>' +
         '<div class="auth-showcase-mid">' +
           '<div class="auth-kicker"><span class="auth-kicker-dot"></span>Цахимаар нэн тэргүүнд · Сургалтын сан</div>' +
@@ -717,7 +908,7 @@
       '<div class="auth-split">' + showcaseHtml +
         '<section class="auth-panel">' +
           '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар · Сургалтын сан</span></div>' +
-          '<div class="auth-box">' + formHtml +
+          '<div class="auth-box"><div class="auth-form-stage">' + formHtml + '</div>' +
             '<div class="auth-footer-row"><span>ТЦҮЗГ · Цахим сургалт</span><button type="button" class="auth-staff-link" id="btnStaffGate">Ажилтны нэвтрэх →</button></div>' +
           '</div>' +
         '</section>' +
@@ -796,11 +987,10 @@
   }
 
   function renderThumbHtml(sys, opts = {}) {
-    const vis = categoryVisual(sys.category);
     const hasPoster = Boolean(sys.poster_url && String(sys.poster_url).trim());
     const media = hasPoster
       ? '<img src="' + esc(sys.poster_url) + '" alt="' + esc(sys.title) + '" loading="lazy">'
-      : '<div class="thumb-art" style="--art-glow:' + vis.glow + '">' + (opts.mini ? '' : '<span class="thumb-art-mono">' + esc(vis.code) + '</span>') + '</div>';
+      : renderCategoryThumbSvg(sys.category, opts);
     if (opts.mini) return media;
     const pct = opts.pct || 0;
     const done = Boolean(opts.done);
@@ -852,8 +1042,15 @@
       filtered = [...filtered].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
     }
 
-    const continueHtml = resumeCandidate
-      ? '<div class="continue-bar" id="continueBar" role="button" tabindex="0" data-slug="' + esc(resumeCandidate.sys.slug) + '">' +
+    const ringR = 23;
+    const ringC = +(2 * Math.PI * ringR).toFixed(2);
+    const ringTarget = +(ringC * (1 - overallPct / 100)).toFixed(2);
+    const allDone = totalCount > 0 && doneCount === totalCount;
+
+    let overviewRightHtml = '';
+    if (resumeCandidate) {
+      overviewRightHtml =
+        '<div class="overview-action is-clickable" id="continueBar" role="button" tabindex="0" data-slug="' + esc(resumeCandidate.sys.slug) + '">' +
           '<div class="continue-thumb">' + renderThumbHtml(resumeCandidate.sys, { mini: true }) + '</div>' +
           '<div class="continue-info">' +
             '<div class="continue-kicker">Үргэлжлүүлэн үзэх</div>' +
@@ -861,19 +1058,72 @@
             '<div class="continue-meta tnum"><span>' + formatTimestamp(resumeCandidate.pos) + (resumeCandidate.dur > 0 ? ' / ' + formatTimestamp(resumeCandidate.dur) : '') + ' · ' + resumeCandidate.pct + '%</span>' +
               '<div class="progress-track"><div class="progress-fill" style="width:' + resumeCandidate.pct + '%"></div></div></div>' +
           '</div>' +
-          '<div class="continue-cta"><span class="btn btn-primary btn-sm">' + ICO.playSm + ' Үргэлжлүүлэх</span></div>' +
-        '</div>'
-      : '';
+          '<div class="continue-cta"><span class="btn btn-primary btn-sm">Үргэлжлүүлэх →</span></div>' +
+        '</div>';
+    } else if (allDone) {
+      overviewRightHtml =
+        '<div class="overview-action is-complete">' +
+          '<div class="complete-badge-ico" aria-hidden="true">' +
+            '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="complete-check-path" d="M5 13l4 4L19 7"/></svg>' +
+          '</div>' +
+          '<div class="continue-info">' +
+            '<div class="continue-kicker done">Бүрэн гүйцэтгэсэн</div>' +
+            '<div class="continue-title">Бүх хичээлийг амжилттай дуусгалаа</div>' +
+            '<div class="continue-meta tnum"><span>Нийт ' + totalCount + ' хичээл · ' + formatShortMinutesMs(totalSpentMs) + ' суралцсан</span></div>' +
+          '</div>' +
+        '</div>';
+    } else if (totalCount > 0) {
+      const firstSys = activeSystems[0];
+      overviewRightHtml =
+        '<div class="overview-action is-clickable" id="continueBar" role="button" tabindex="0" data-slug="' + esc(firstSys.slug) + '">' +
+          '<div class="continue-thumb">' + renderThumbHtml(firstSys, { mini: true }) + '</div>' +
+          '<div class="continue-info">' +
+            '<div class="continue-kicker">Эхний хичээлээ эхлүүлэх</div>' +
+            '<div class="continue-title">' + esc(firstSys.title) + '</div>' +
+            '<div class="continue-meta tnum"><span>' + esc(firstSys.category || 'Ерөнхий') + (firstSys.duration ? ' · ' + esc(firstSys.duration) : '') + '</span></div>' +
+          '</div>' +
+          '<div class="continue-cta"><span class="btn btn-primary btn-sm">Эхлүүлэх →</span></div>' +
+        '</div>';
+    } else {
+      overviewRightHtml =
+        '<div class="overview-action">' +
+          '<div class="continue-info">' +
+            '<div class="continue-kicker">Сургалтын төлөв</div>' +
+            '<div class="continue-title">Шинэ хичээлүүд удахгүй нэмэгдэнэ</div>' +
+            '<div class="continue-meta"><span>ТЦҮЗГ-ын видео сургалтын сан бэлтгэгдэж байна.</span></div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    const overviewBandHtml =
+      '<section class="overview-band" aria-label="Сургалтын явцын самбар">' +
+        '<div class="overview-progress">' +
+          '<div class="progress-ring-wrap">' +
+            '<svg class="progress-ring-svg" viewBox="0 0 56 56" aria-hidden="true">' +
+              '<circle class="progress-ring-track" cx="28" cy="28" r="' + ringR + '"/>' +
+              '<circle class="progress-ring-fill' + (allDone ? ' done' : '') + '" id="catalogProgressRing" cx="28" cy="28" r="' + ringR + '" stroke-dasharray="' + ringC + '" stroke-dashoffset="' + ringC + '" data-target-offset="' + ringTarget + '"/>' +
+            '</svg>' +
+            '<span class="progress-ring-val tnum">' + overallPct + '%</span>' +
+          '</div>' +
+          '<div class="overview-progress-text">' +
+            '<div class="overview-label">Сургалтын явц</div>' +
+            '<div class="overview-headline tnum">' + doneCount + ' / ' + totalCount + ' хичээл дууссан</div>' +
+            '<div class="overview-sub tnum">Нийт ' + formatShortMinutesMs(totalSpentMs) + ' үзсэн</div>' +
+          '</div>' +
+        '</div>' +
+        overviewRightHtml +
+      '</section>';
 
     const gridHtml = filtered.length
-      ? '<div class="lesson-grid">' + filtered.map(s => {
+      ? '<div class="lesson-grid">' + filtered.map((s, idx) => {
           const act = state.activityMap[s.id];
           const done = isLessonCompleted(act);
           const pct = getLessonPct(s.id, act);
           const statusCls = done ? 'done' : (pct > 0 ? 'prog' : '');
           const statusTxt = done ? 'Дууссан' : (pct > 0 ? (pct + '% үзсэн') : 'Шинэ');
           const hasPdf = Boolean(s.guide_pdf_url);
-          return '<article class="lesson-card" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
+          const staggerMs = Math.min(idx * 35, 240);
+          return '<article class="lesson-card" style="--stagger:' + staggerMs + 'ms" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
             '<div class="lesson-thumb">' + renderThumbHtml(s, { pct, done }) + '</div>' +
             '<div class="lesson-body">' +
               '<div class="lesson-status-row"><span class="status-dot-label ' + statusCls + ' tnum"><span class="status-dot"></span>' + statusTxt + '</span></div>' +
@@ -883,17 +1133,14 @@
             '</div>' +
           '</article>';
         }).join('') + '</div>'
-      : '<div class="empty-box"><h3>' + (totalCount === 0 ? 'Одоогоор хичээл нэмэгдээгүй байна' : 'Хайлтад тохирох хичээл олдсонгүй') + '</h3><p>' + (totalCount === 0 ? 'Удахгүй шинэ видео сургалтууд байрших болно.' : 'Өөр түлхүүр үг эсвэл ангилал сонгож үзнэ үү.') + '</p>' + (totalCount > 0 ? '<button type="button" class="btn btn-secondary" id="btnResetFilters">Шүүлтүүр цэвэрлэх</button>' : '') + '</div>';
+      : '<div class="empty-box">' + renderEmptyStateSvg(totalCount > 0) + '<h3>' + (totalCount === 0 ? 'Одоогоор хичээл нэмэгдээгүй байна' : 'Хайлтад тохирох хичээл олдсонгүй') + '</h3><p>' + (totalCount === 0 ? 'Удахгүй шинэ видео сургалтууд байрших болно.' : 'Өөр түлхүүр үг эсвэл ангилал сонгож үзнэ үү.') + '</p>' + (totalCount > 0 ? '<button type="button" class="btn btn-secondary" id="btnResetFilters">Шүүлтүүр цэвэрлэх</button>' : '') + '</div>';
 
     mainEl.innerHTML =
       '<div class="page-wrap">' +
         '<div class="catalog-head">' +
           '<div class="catalog-title-group"><h1 class="catalog-title">Сургалтын сан</h1><span class="catalog-count tnum">' + totalCount + ' хичээл</span></div>' +
-          '<div class="progress-inline tnum"><span class="progress-inline-stat">' + doneCount + '/' + totalCount + ' дууссан <span>· ' + overallPct + '%</span></span>' +
-            '<div class="progress-track"><div class="progress-fill' + (overallPct === 100 && totalCount > 0 ? ' done' : '') + '" style="width:' + overallPct + '%"></div></div>' +
-            '<span class="progress-inline-sep"></span><span class="progress-inline-time">Нийт ' + formatShortMinutesMs(totalSpentMs) + '</span></div>' +
         '</div>' +
-        continueHtml +
+        overviewBandHtml +
         '<div class="filter-toolbar">' +
           '<div class="cat-tabs" role="tablist" aria-label="Ангилал">' +
             categories.map(c => {
@@ -915,6 +1162,12 @@
         gridHtml +
       '</div>';
 
+    const ringEl = $('#catalogProgressRing', mainEl);
+    if (ringEl) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (ringEl.isConnected) ringEl.style.strokeDashoffset = ringEl.dataset.targetOffset;
+      }));
+    }
     const contBar = $('#continueBar', mainEl);
     if (contBar) {
       const go = () => { location.hash = '#/lesson/' + encodeURIComponent(contBar.dataset.slug); };
@@ -988,11 +1241,22 @@
       stageHtml = '<iframe src="' + esc(vsrc.src) + '" title="' + esc(sys.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
     }
 
+    const checkedSteps = loadCheckedSteps(sys.id);
+    const checkedStepsCount = steps.reduce((acc, _, i) => acc + (checkedSteps.has(i) ? 1 : 0), 0);
+    const stepsPct = steps.length ? Math.round((checkedStepsCount / steps.length) * 100) : 0;
     const overviewHtml =
       '<p class="overview-desc">' + esc(sys.description || 'Энэ хичээлээр системийг ашиглах үндсэн алхмуудыг үзнэ.') + '</p>' +
       (steps.length
-        ? '<div class="steps-card"><div class="steps-card-head">Хичээлийн алхмууд (' + steps.length + ')</div>' +
-            steps.map((st, i) => '<div class="step-row"><span class="step-num">' + String(i + 1).padStart(2, '0') + '</span><div class="step-text">' + esc(st) + '</div></div>').join('') +
+        ? '<div class="steps-card"><div class="steps-card-head"><span class="steps-card-title">Хичээлийн алхмууд</span>' +
+            '<span class="steps-card-meta tnum"><span id="stepsDoneLabel">' + checkedStepsCount + ' / ' + steps.length + ' гүйцэтгэсэн</span>' +
+            '<span class="steps-prog-bar"><span class="steps-prog-fill" id="stepsProgFill" style="width:' + stepsPct + '%"></span></span></span></div>' +
+            steps.map((st, i) => {
+              const isCk = checkedSteps.has(i);
+              return '<button type="button" class="step-row' + (isCk ? ' is-checked' : '') + '" data-step-idx="' + i + '" aria-pressed="' + (isCk ? 'true' : 'false') + '">' +
+                '<span class="step-num"><span class="step-num-txt">' + String(i + 1).padStart(2, '0') + '</span>' +
+                '<svg class="step-check-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 5"/></svg></span>' +
+                '<div class="step-text">' + esc(st) + '</div></button>';
+            }).join('') +
           '</div>'
         : '');
 
@@ -1051,7 +1315,7 @@
               '<button type="button" class="sidebar-tab' + (state.lessonSideTab === 'notes' ? ' active' : '') + '" data-stab="notes">Тэмдэглэл <span class="tab-badge tnum" id="noteCountBadge">' + lessonNotes.length + '</span></button>' +
               '<button type="button" class="sidebar-tab' + (state.lessonSideTab === 'playlist' ? ' active' : '') + '" data-stab="playlist">Жагсаалт <span class="tab-badge tnum">' + activeSystems.length + '</span></button>' +
             '</div>' +
-            '<div id="sideNotesPane"' + (state.lessonSideTab === 'notes' ? '' : ' hidden') + '>' +
+            '<div class="side-pane" id="sideNotesPane"' + (state.lessonSideTab === 'notes' ? '' : ' hidden') + '>' +
               '<div class="note-composer"><div class="note-composer-top">' +
                 '<button type="button" class="ts-toggle-chip tnum" id="btnNoteTsToggle" title="Видеоны цагийг хавсаргах эсэх">' + ICO.clock + ' <span id="liveTsLabel">@ ' + formatTimestamp(resumeInfo.pos) + '</span></button>' +
                 '<span class="field-hint">Хувийн тэмдэглэл</span></div>' +
@@ -1060,7 +1324,7 @@
               '</div>' +
               '<div class="notes-list" id="notesList"></div>' +
             '</div>' +
-            '<div id="sidePlaylistPane"' + (state.lessonSideTab === 'playlist' ? '' : ' hidden') + '>' +
+            '<div class="side-pane" id="sidePlaylistPane"' + (state.lessonSideTab === 'playlist' ? '' : ' hidden') + '>' +
               '<div class="playlist-list">' +
                 activeSystems.map((item, i) => {
                   const a = state.activityMap[item.id];
@@ -1096,6 +1360,23 @@
         mainEl.querySelectorAll('.sidebar-tab').forEach(b => b.classList.toggle('active', b === btn));
         $('#sideNotesPane', mainEl).hidden = state.lessonSideTab !== 'notes';
         $('#sidePlaylistPane', mainEl).hidden = state.lessonSideTab !== 'playlist';
+      };
+    });
+
+    mainEl.querySelectorAll('.step-row[data-step-idx]').forEach(btn => {
+      btn.onclick = () => {
+        const idxVal = Number(btn.dataset.stepIdx);
+        if (checkedSteps.has(idxVal)) checkedSteps.delete(idxVal);
+        else checkedSteps.add(idxVal);
+        saveCheckedSteps(sys.id, checkedSteps);
+        const nowCk = checkedSteps.has(idxVal);
+        btn.classList.toggle('is-checked', nowCk);
+        btn.setAttribute('aria-pressed', nowCk ? 'true' : 'false');
+        const doneCnt = steps.reduce((acc, _, i) => acc + (checkedSteps.has(i) ? 1 : 0), 0);
+        const lbl = $('#stepsDoneLabel', mainEl);
+        const bar = $('#stepsProgFill', mainEl);
+        if (lbl) lbl.textContent = doneCnt + ' / ' + steps.length + ' гүйцэтгэсэн';
+        if (bar) bar.style.width = (steps.length ? Math.round((doneCnt / steps.length) * 100) : 0) + '%';
       };
     });
 
@@ -1199,7 +1480,7 @@
 
     const notesListEl = $('#notesList', mainEl);
     const noteCountBadge = $('#noteCountBadge', mainEl);
-    function renderNotesList() {
+    function renderNotesList(newestId = null) {
       const items = state.learnerNotes.filter(n => n.system_id === sys.id);
       if (noteCountBadge) noteCountBadge.textContent = String(items.length);
       if (!notesListEl) return;
@@ -1209,7 +1490,7 @@
       }
       notesListEl.innerHTML = items.map(n => {
         const hasTs = n.timestamp_seconds !== null && n.timestamp_seconds !== undefined && Number(n.timestamp_seconds) >= 0;
-        return '<div class="note-row" data-note-id="' + esc(n.id) + '"><div class="note-row-top">' +
+        return '<div class="note-row' + (newestId && n.id === newestId ? ' is-new' : '') + '" data-note-id="' + esc(n.id) + '"><div class="note-row-top">' +
           (hasTs ? '<button type="button" class="note-ts-btn tnum" data-seek-sec="' + Number(n.timestamp_seconds) + '" title="Энэ секунд руу очих">' + ICO.playSm + ' ' + formatTimestamp(n.timestamp_seconds) + '</button>' : '<span class="note-date">Ерөнхий</span>') +
           '<div style="display:flex;align-items:center;gap:6px"><span class="note-date tnum">' + esc(formatUbDateTime(n.created_at)) + '</span>' +
           '<button type="button" class="note-del-btn" data-del-note="' + esc(n.id) + '" aria-label="Устгах">' + ICO.trash + '</button></div></div>' +
@@ -1219,6 +1500,13 @@
         btn.onclick = () => {
           const sec = Number(btn.dataset.seekSec) || 0;
           seekVideoTo(sec);
+          const stage = $('.video-stage', mainEl);
+          if (stage) {
+            stage.classList.remove('seek-pulse');
+            void stage.offsetWidth;
+            stage.classList.add('seek-pulse');
+            setTimeout(() => stage.classList.remove('seek-pulse'), 650);
+          }
           const row = btn.closest('.note-row');
           if (row) { row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 700); }
           toast(formatTimestamp(sec) + ' руу шилжлээ', 'info');
@@ -1255,7 +1543,7 @@
       const optimistic = { id: tempId, system_id: sys.id, body, timestamp_seconds: tsVal, created_at: new Date().toISOString() };
       noteInput.value = '';
       state.learnerNotes = [optimistic, ...state.learnerNotes];
-      renderNotesList();
+      renderNotesList(tempId);
       try {
         let saved = null;
         if (state.learnerToken) {
@@ -1302,7 +1590,7 @@
           state.questions = [inserted, ...state.questions];
           const updated = state.questions.filter(q => q.system_id === sys.id);
           const listEl = $('#qaList', mainEl); const cntEl = $('#qaCountBadge', mainEl);
-          if (listEl) listEl.innerHTML = renderQaItemsHtml(updated);
+          if (listEl) listEl.innerHTML = renderQaItemsHtml(updated, inserted.id);
           if (cntEl) cntEl.textContent = String(updated.length);
           toast('Асуулт амжилттай илгээгдлээ', 'ok');
         } catch (_) { toast('Асуулт илгээхэд алдаа гарлаа', 'err'); }
@@ -1311,10 +1599,10 @@
     }
   }
 
-  function renderQaItemsHtml(items) {
+  function renderQaItemsHtml(items, newestId = null) {
     if (!items.length) return '<div class="empty-box" style="padding:28px 16px"><p style="margin:0">Одоогоор асуулт алга. Эхний асуултаа асуугаарай.</p></div>';
     return items.map(q =>
-      '<div class="qa-item"><div class="qa-item-head"><span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span><span class="tnum">' + esc(formatUbDateTime(q.created_at)) + '</span></div>' +
+      '<div class="qa-item' + (newestId && q.id === newestId ? ' is-new' : '') + '"><div class="qa-item-head"><span class="qa-author">' + esc(q.asker_name || 'Суралцагч') + '</span><span class="tnum">' + esc(formatUbDateTime(q.created_at)) + '</span></div>' +
       '<p class="qa-body">' + esc(q.question) + '</p>' +
       (q.admin_reply ? '<div class="qa-reply"><div class="qa-reply-head">ТЦҮЗГ Мэргэжилтний хариу · ' + esc(formatUbDateTime(q.replied_at)) + '</div><p class="qa-reply-body">' + esc(q.admin_reply) + '</p></div>' : '') +
       '</div>'
