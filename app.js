@@ -776,31 +776,40 @@
         '</div>';
     }
 
-    const trustItems = [
-      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>', '1 удаагийн имэйл баталгаажуулалт'],
-      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>', 'Алхамчилсан видео'],
-      ['<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h5"/></svg>', 'Явц ба тэмдэглэл']
+    const ico = (d) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+    const features = [
+      [ico('<path d="M12 3 4.5 6v5.2c0 4.6 3.1 8.4 7.5 9.8 4.4-1.4 7.5-5.2 7.5-9.8V6L12 3z"/><path d="m9 12 2.1 2.1L15.2 10"/>'), 'Албан ёсны нэгдсэн сан', 'ТЦҮЗГ-аас баталгаажуулсан алхамчилсан заавар', 'Албан ёсны сан'],
+      [ico('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>'), 'Нэг удаагийн имэйл баталгаажуулалт', 'Анх бүртгүүлсний дараа имэйлээрээ шууд нэвтэрнэ', '1 удаагийн код'],
+      [ico('<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M9 12.5h6M9 16h4"/>'), 'Явц ба тэмдэглэлийн бүртгэл', 'Үзсэн хугацаа, хувийн тэмдэглэл автоматаар хадгалагдана', 'Явц хадгалагдана']
     ];
 
     mainEl.innerHTML =
       '<div class="gate">' +
-        '<figure class="hero-card">' +
-          '<img class="hero-photo" src="hero-photo.webp" width="1152" height="749" alt="Зөөврийн компьютер дээрээ видео заавар үзэж, тэмдэглэл хөтөлж буй ажилтан" decoding="async">' +
-          '<div class="hero-scrim" aria-hidden="true"></div>' +
-          '<div class="hero-pill"><span class="hero-pill-dot" aria-hidden="true"></span><span class="hero-pill-full">Цахим сургалт · ТЦҮЗГ</span><span class="hero-pill-short">Цахим сургалт</span></div>' +
-          '<figcaption class="hero-copy">' +
-            '<h1>Төрийн цахим үйлчилгээний видео заавар</h1>' +
-            '<p class="hero-sub">Үйлчилгээгээ сонгож, алхам бүрийг богино видеоноос дагаад хийгээрэй.</p>' +
-            '<ul class="trust-row trust-on-photo">' +
-              trustItems.map(t => '<li><span class="trust-ico" aria-hidden="true">' + t[0] + '</span><span>' + t[1] + '</span></li>').join('') +
-            '</ul>' +
-          '</figcaption>' +
-        '</figure>' +
-        '<section class="box auth-card" id="authBox">' + authHtml +
-          '<p class="auth-foot">Имэйлээ зөвхөн сургалтын бүртгэл, явцын тайланд ашиглана.</p>' +
-        '</section>' +
+        '<div class="gate-frame">' +
+          '<section class="gov-panel" aria-labelledby="gateTitle">' +
+            '<div class="gov-pattern" aria-hidden="true"></div>' +
+            '<img class="gov-hero-bg" src="hero-gov-network.webp" width="1200" height="900" alt="" aria-hidden="true" decoding="async">' +
+            '<div class="gov-hero-scrim" aria-hidden="true"></div>' +
+            '<div class="gov-corner gov-corner-tr" aria-hidden="true"></div>' +
+            '<div class="gov-corner gov-corner-bl" aria-hidden="true"></div>' +
+            '<div class="gov-content">' +
+              '<p class="gov-eyebrow gov-eyebrow-desk"><span class="gov-bar" aria-hidden="true"></span><span>Монгол Улсын Засгийн газар · ТЦҮЗГ</span></p>' +
+              '<p class="gov-eyebrow gov-eyebrow-mob"><span class="gov-bar" aria-hidden="true"></span><span>ТЦҮЗГ · Цахим сургалт</span></p>' +
+              '<h1 id="gateTitle">Төрийн цахим үйлчилгээний видео заавар</h1>' +
+              '<p class="gov-desc">Төрийн цахим үйлчилгээг ашиглах алхамчилсан видео заавар, сургалтын нэгдсэн систем.</p>' +
+              '<div class="gov-divider" aria-hidden="true"></div>' +
+              '<ul class="gov-features">' +
+                features.map(f => '<li><span class="gov-feat-ico" aria-hidden="true">' + f[0] + '</span><span class="gov-feat-txt"><strong>' + f[1] + '</strong><span>' + f[2] + '</span></span></li>').join('') +
+              '</ul>' +
+            '</div>' +
+            '<div class="gov-strip"><span>surgalt.khurdan.mn</span><span class="gov-dot" aria-hidden="true"></span><span>Албан ёсны сургалтын портал</span></div>' +
+          '</section>' +
+          '<section class="box auth-card" id="authBox">' + authHtml +
+            '<p class="auth-foot"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span>Имэйлээ зөвхөн сургалтын бүртгэл, явцын тайланд ашиглана.</span></p>' +
+          '</section>' +
+        '</div>' +
         '<ul class="trust-strip" aria-label="Порталын давуу тал">' +
-          trustItems.map(t => '<li><span class="trust-icon" aria-hidden="true">' + t[0] + '</span><span>' + t[1] + '</span></li>').join('') +
+          features.map(f => '<li><span class="trust-icon" aria-hidden="true">' + f[0] + '</span><span>' + f[3] + '</span></li>').join('') +
         '</ul>' +
       '</div>';
 
