@@ -2205,3 +2205,21 @@ select option { background: var(--surface); color: var(--ink); }
 .auth-feat-title { color: #F6F2E8; }
 .auth-feat-desc { color: #AEB6A4; }
 .auth-showcase-foot { color: #98A08E; border-top-color: rgba(222, 226, 206, 0.10); }
+
+/* v19 — login card footer emblem */
+.auth-footer-org { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.auth-footer-emblem {
+  width: 19px; height: 19px; flex: 0 0 19px; display: block; object-fit: contain;
+  border-radius: 5px; padding: 1px; box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(30, 34, 24, 0.08);
+}
+:root[data-theme="dark"] .auth-footer-emblem {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.auth-footer-row .auth-staff-link { white-space: nowrap; flex: 0 0 auto; }
+@media (max-width: 380px) {
+  .auth-footer-row { gap: 8px; font-size: 12px; }
+  .auth-footer-emblem { width: 18px; height: 18px; flex-basis: 18px; }
+}

@@ -512,7 +512,7 @@
 
   function roleOf(user) {
     if (!user) return '';
-    return String((user.app_metadata && user.app_metadata.role) || (user.user_metadata && user.user_metadata.role) || '').toLowerCase();
+    return String((user.app_metadata && user.app_metadata.role) || '').toLowerCase();
   }
   function isStaffUser(user) { const r = roleOf(user); return r === 'admin' || r === 'staff'; }
   function hasPortalAccess() { return Boolean(state.isAdmin || state.phoneSession); }
@@ -962,7 +962,7 @@
           themeToggleHtml('theme-toggle-auth') +
           '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар · Сургалтын сан</span></div>' +
           '<div class="auth-box"><div class="auth-card"><div class="auth-form-stage">' + formHtml + '</div>' +
-            '<div class="auth-footer-row"><span>ТЦҮЗГ · Цахим сургалт</span><button type="button" class="auth-staff-link" id="btnStaffGate">Ажилтны нэвтрэх →</button></div>' +
+            '<div class="auth-footer-row"><span class="auth-footer-org"><img class="auth-footer-emblem" src="assets/emblem.svg" width="19" height="19" alt="" aria-hidden="true"><span>ТЦҮЗГ · Цахим сургалт</span></span><button type="button" class="auth-staff-link" id="btnStaffGate">Админ нэвтрэх →</button></div>' +
           '</div></div>' +
         '</section>' +
       '</div>';
@@ -1888,7 +1888,7 @@
   }
 
   function renderAdminGate() {
-    mainEl.innerHTML = '<div class="page-wrap" style="max-width:440px;padding-top:64px"><div class="empty-box"><h3>Удирдлагын хэсэг</h3><p>Энэ хэсэгт зөвхөн ТЦҮЗГ-ын ажилтан нэвтэрнэ.</p><button type="button" class="btn btn-primary" id="btnOpenAdmGate">Ажилтны эрхээр нэвтрэх</button></div></div>';
+    mainEl.innerHTML = '<div class="page-wrap" style="max-width:440px;padding-top:64px"><div class="empty-box"><h3>Удирдлагын хэсэг</h3><p>Энэ хэсэгт зөвхөн админ эрхтэй хэрэглэгч нэвтэрнэ.</p><button type="button" class="btn btn-primary" id="btnOpenAdmGate">Админаар нэвтрэх</button></div></div>';
     const b = $('#btnOpenAdmGate', mainEl);
     if (b) b.onclick = openAdminLoginModal;
   }
@@ -2164,11 +2164,11 @@
 
   function openAdminLoginModal() {
     openModal(
-      '<div class="modal-card sm" role="dialog" aria-modal="true" aria-labelledby="admModTitle"><div class="modal-head"><h2 id="admModTitle">Ажилтны нэвтрэх</h2><button type="button" class="modal-close" data-close aria-label="Хаах">×</button></div>' +
+      '<div class="modal-card sm" role="dialog" aria-modal="true" aria-labelledby="admModTitle"><div class="modal-head"><h2 id="admModTitle">Админ нэвтрэх</h2><button type="button" class="modal-close" data-close aria-label="Хаах">×</button></div>' +
       '<form id="admLoginForm"><div class="modal-body"><div id="admLoginErr" class="alert-err" hidden></div>' +
-      '<div class="field"><label class="field-label" for="admEmail">Нэвтрэх нэр эсвэл имэйл</label><input id="admEmail" type="text" class="input" autocomplete="username" placeholder="team" required></div>' +
+      '<div class="field"><label class="field-label" for="admEmail">Админ имэйл</label><input id="admEmail" type="text" class="input" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="admin@example.com" required></div>' +
       '<div class="field" style="margin-bottom:0"><label class="field-label" for="admPass">Нууц үг</label><input id="admPass" type="password" class="input" autocomplete="current-password" required></div></div>' +
-      '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Болих</button><button type="submit" class="btn btn-primary" id="btnAdmSubmit">Нэвтрэх</button></div></form></div>'
+      '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Болих</button><button type="submit" class="btn btn-primary" id="btnAdmSubmit">Админаар нэвтрэх</button></div></form></div>'
     );
     const emailEl = $('#admEmail', modalRoot); if (emailEl) emailEl.focus();
     $('#admLoginForm', modalRoot).onsubmit = async e => {
@@ -2176,11 +2176,11 @@
       const rawUser = $('#admEmail', modalRoot).value.trim(); const password = $('#admPass', modalRoot).value;
       const errEl = $('#admLoginErr', modalRoot); const btn = $('#btnAdmSubmit', modalRoot); errEl.hidden = true;
       const domain = CFG.loginDomain || 'file-portal.local';
-      const email = rawUser.includes('@') ? rawUser : (rawUser + '@' + domain);
+      const email = rawUser.includes('@') ? rawUser.toLowerCase() : (rawUser + '@' + domain);
       setBtnBusy(btn, true, 'Шалгаж байна…');
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error || !data || !data.user) { errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.'; errEl.hidden = false; setBtnBusy(btn, false); return; }
-      if (!isStaffUser(data.user)) { await sb.auth.signOut(); errEl.textContent = 'Энэ бүртгэл ажилтны эрхгүй байна.'; errEl.hidden = false; setBtnBusy(btn, false); return; }
+      if (!isStaffUser(data.user)) { await sb.auth.signOut(); errEl.textContent = 'Энэ бүртгэл админ эрхгүй байна.'; errEl.hidden = false; setBtnBusy(btn, false); return; }
       state.authUser = data.user; state.adminUser = data.user; state.isAdmin = true;
       closeModal(); state.loadedData = false; location.hash = '#/admin';
       toast('Удирдлагын хэсэгт нэвтэрлээ', 'ok'); renderRoute();
