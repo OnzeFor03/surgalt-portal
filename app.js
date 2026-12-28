@@ -702,6 +702,7 @@
   }
 
   function renderOtpGate() {
+    document.body.classList.add('is-gate');
     const isReg = state.gateTab === 'register';
     const isCode = isReg && state.otpStep === 'code';
 
@@ -717,7 +718,7 @@
         '<p>Бүртгэлтэй имэйлээ оруулаад шууд нэвтэрнэ үү (код шаардлагагүй)</p>' +
         '<form id="loginEmailForm" novalidate>' +
           '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
-            '<input id="inpLoginEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '">' +
+            '<span class="input-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg><input id="inpLoginEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '"></span>' +
             (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
           '</label>' +
           '<button type="submit" class="btn-full" id="btnEmailLogin" ' + (state.otpBusy ? 'disabled' : '') + '>' +
@@ -742,7 +743,7 @@
             (state.otpPhoneError ? '<span class="field-err">' + esc(state.otpPhoneError) + '</span>' : '') +
           '</label>' +
           '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
-            '<input id="inpOtpEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '">' +
+            '<span class="input-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg><input id="inpOtpEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '"></span>' +
             (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
           '</label>' +
           '<label class="check-label"><input id="inpOtpConsent" type="checkbox"' + (state.otpConsent ? ' checked' : '') + ' required> <span>Бүртгэлийн мэдээлэл, үзсэн хичээл болон хугацааг сургалтын тайланд ашиглахыг зөвшөөрч байна.</span></label>' +
@@ -778,12 +779,23 @@
     mainEl.innerHTML =
       '<div class="gate">' +
         '<section class="intro">' +
-          '<div class="k">Цахим сургалт</div>' +
+          '<div class="hero-pill"><span class="hero-pill-dot" aria-hidden="true"></span>Цахим сургалт · ТЦҮЗГ</div>' +
           '<h1>Төрийн цахим<br>үйлчилгээний<br>видео заавар</h1>' +
           '<p>Үйлчилгээгээ сонгож, алхам бүрийг богино видеоноос дагаад хийгээрэй.</p>' +
-          gateIllustrationSvg() +
+          '<ul class="trust-row">' +
+            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>1 удаагийн имэйл баталгаажуулалт</li>' +
+            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg></span>Алхамчилсан видео хичээл</li>' +
+            '<li><span class="trust-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5"/></svg></span>Явц ба тэмдэглэл хадгалагдана</li>' +
+          '</ul>' +
+          '<figure class="hero-showcase">' +
+            '<img class="hero-visual" src="hero-visual.webp" width="1152" height="864" alt="Видео заавар тоглуулж буй зөөврийн компьютер ба шилэн бамбай бүхий студийн дүрслэл">' +
+            '<figcaption class="hero-badge hero-badge-tl">HD видео заавар</figcaption>' +
+            '<figcaption class="hero-badge hero-badge-br">Үзсэн явц автоматаар хадгалагдана</figcaption>' +
+          '</figure>' +
         '</section>' +
-        '<section class="box" id="authBox">' + authHtml + '</section>' +
+        '<section class="box auth-card" id="authBox">' + authHtml +
+          '<p class="auth-foot">Имэйлээ зөвхөн сургалтын бүртгэл, явцын тайланд ашиглана.</p>' +
+        '</section>' +
       '</div>';
 
     $('#tabLogin', mainEl).onclick = () => {
@@ -960,6 +972,7 @@
 
   // ---------- Catalog ----------
   function renderCatalog() {
+    document.body.classList.remove('is-gate');
     const activeSystems = state.systems.filter(s => s.is_active !== false);
     const totalSpentMs = Object.values(state.activityMap).reduce((sum, a) => sum + (Number(a.spent_ms) || 0), 0);
     const learnerName = state.isAdmin
@@ -1067,6 +1080,7 @@
 
   // ---------- Lesson Watch View (Video + Tracking + Notes + Q&A) ----------
   function renderSystemWatch(slug) {
+    document.body.classList.remove('is-gate');
     const sys = state.systems.find(s => s.slug === slug);
     if (!sys) {
       mainEl.innerHTML =
@@ -1438,6 +1452,7 @@
 
   // ---------- Admin Panel ----------
   function renderAdmin() {
+    document.body.classList.remove('is-gate');
     const unanswered = state.questions.filter(q => !q.admin_reply).length;
     mainEl.innerHTML =
       '<div class="admin-head">' +
