@@ -7,11 +7,12 @@
 <meta name="description" content="Төрийн цахим үйлчилгээний зохицуулалтын газар — Цахим системүүдийн видео сургалтын портал.">
 <meta name="theme-color" content="#102955">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <a class="skip" href="#main">Үндсэн агуулга руу очих</a>
 
+<div id="topLoad" class="top-load" aria-hidden="true"></div>
 <header class="site-header" id="siteHeader">
   <a class="brand" href="#/" aria-label="Нүүр хуудас">
     <img src="assets/emblem.svg" width="55" height="55" alt="ТЦҮЗГ-ын албан ёсны лого">
@@ -20,7 +21,13 @@
   <nav id="nav" aria-label="Үндсэн цэс"></nav>
 </header>
 
-<main id="main" tabindex="-1">Уншиж байна…</main>
+<main id="main" tabindex="-1">
+  <div class="boot-loader" role="status" aria-live="polite" aria-busy="true">
+    <div class="boot-ring" aria-hidden="true"><img src="assets/emblem.svg" width="54" height="54" alt=""></div>
+    <p>Сургалтын порталыг ачаалж байна…</p>
+    <div class="boot-skel" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
+</main>
 
 <footer class="site-footer">
   <span>Төрийн цахим үйлчилгээний зохицуулалтын газар</span>
@@ -33,6 +40,6 @@
 
 <script src="config.js?v=3"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

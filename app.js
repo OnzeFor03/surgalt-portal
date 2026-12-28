@@ -5,6 +5,7 @@
   const SMS = window.SMS_CONFIG || { mode: 'email', provider: 'supabase', resendSeconds: 60 };
   const STORAGE_KEY = 'ttsuzg_training_session_v1';
   const PENDING_KEY = 'ttsuzg_pending_profile_v1';
+  const LEARNER_TOKEN_KEY = 'ttsuzg_learner_token_v1';
   const VIDEO_BUCKET = 'training-videos';
   const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
   const VIDEO_EXT_MIME = { mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime' };
@@ -15,7 +16,10 @@
 
   const state = {
     authUser: null,
+    learnerToken: loadLearnerToken(),
+    learnerNotes: [],
     phoneSession: loadPhoneSession(),
+    loginNotFound: false,
     adminUser: null,
     isAdmin: false,
     systems: [],
@@ -123,6 +127,67 @@
     el.textContent = msg;
     toastHost.appendChild(el);
     setTimeout(() => el.remove(), 3600);
+  }
+
+  function loadLearnerToken() {
+    try { return localStorage.getItem(LEARNER_TOKEN_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function saveLearnerToken(token) {
+    state.learnerToken = token || '';
+    try {
+      if (token) localStorage.setItem(LEARNER_TOKEN_KEY, token);
+      else localStorage.removeItem(LEARNER_TOKEN_KEY);
+    } catch (_) {}
+  }
+
+  function hasLearnerToken() {
+    return Boolean(state.learnerToken);
+  }
+
+  function learnerIdentity() {
+    if (hasLearnerToken() && state.phoneSession && state.phoneSession.user_id) return state.phoneSession.user_id;
+    if (state.authUser && state.authUser.id && !state.isAdmin) return state.authUser.id;
+    if (state.authUser && state.authUser.id) return state.authUser.id;
+    return '';
+  }
+
+  let loadDepth = 0;
+  function setTopLoading(on) {
+    loadDepth += on ? 1 : -1;
+    if (loadDepth < 0) loadDepth = 0;
+    document.body.classList.toggle('is-loading', loadDepth > 0);
+  }
+
+  function spinnerHtml() {
+    return '<span class="btn-spinner" aria-hidden="true"></span>';
+  }
+
+  function busyLabel(busy, idle, loading) {
+    return busy ? (spinnerHtml() + '<span>' + loading + '</span>') : idle;
+  }
+
+  function setBtnBusy(btn, busy, loadingText) {
+    if (!btn) return;
+    if (busy) {
+      if (!btn.dataset.idleHtml) btn.dataset.idleHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = spinnerHtml() + '<span>' + loadingText + '</span>';
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.idleHtml) {
+        btn.innerHTML = btn.dataset.idleHtml;
+        delete btn.dataset.idleHtml;
+      }
+    }
+  }
+
+  function bootLoaderHtml() {
+    return '<div class="boot-loader" role="status" aria-live="polite" aria-busy="true">' +
+      '<div class="boot-ring" aria-hidden="true"><img src="assets/emblem.svg" width="54" height="54" alt=""></div>' +
+      '<p>Сургалтын порталыг ачаалж байна…</p>' +
+      '<div class="boot-skel" aria-hidden="true"><span></span><span></span><span></span></div>' +
+    '</div>';
   }
 
   function loadPhoneSession() {
@@ -275,8 +340,64 @@
       await sb.auth.updateUser({ data: { full_name: sess.name, phone: sess.phone } });
     } catch (_) {}
     await upsertLearnerProfile(user, sess);
+    try {
+      const issued = await sb.rpc('learner_login_by_email', { p_email: sess.email });
+      if (issued.data && issued.data.ok && issued.data.token) {
+        saveLearnerToken(issued.data.token);
+        sess.mode = 'learner-token';
+        sess.user_id = user.id;
+        savePhoneSession(sess);
+      }
+    } catch (_) {}
     updateHeader();
     return true;
+  }
+
+  function applyLearnerProfile(token, learner, activity, notes) {
+    saveLearnerToken(token);
+    const name = String((learner && learner.full_name) || '').trim();
+    const email = String((learner && learner.email) || '').trim().toLowerCase();
+    const phone = cleanDigits((learner && learner.phone) || '');
+    savePhoneSession({
+      mode: 'learner-token',
+      user_id: learner.user_id,
+      name: name || (email ? email.split('@')[0] : 'Суралцагч'),
+      phone: phone,
+      phone_masked: phone ? maskPhone(phone) : email,
+      email: email,
+      expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString()
+    });
+    state.activityMap = {};
+    (activity || []).forEach(row => { if (row && row.system_id) state.activityMap[row.system_id] = row; });
+    state.learnerNotes = Array.isArray(notes) ? notes : [];
+  }
+
+  async function refreshLearnerBootstrap() {
+    if (!state.learnerToken) return false;
+    const { data, error } = await sb.rpc('learner_session_bootstrap', { p_token: state.learnerToken });
+    if (error || !data || !data.ok) {
+      saveLearnerToken('');
+      if (state.phoneSession && state.phoneSession.mode === 'learner-token') savePhoneSession(null);
+      state.learnerNotes = [];
+      return false;
+    }
+    applyLearnerProfile(state.learnerToken, data.learner || {}, data.activity || [], data.notes || []);
+    return true;
+  }
+
+  async function restoreLearnerToken() {
+    if (!state.learnerToken) return false;
+    return refreshLearnerBootstrap();
+  }
+
+  async function loginLearnerByEmail(email) {
+    const { data, error } = await sb.rpc('learner_login_by_email', { p_email: email });
+    if (error) throw error;
+    if (!data || !data.ok) return data || { ok: false, reason: 'not_found' };
+    const boot = await sb.rpc('learner_session_bootstrap', { p_token: data.token });
+    const payload = boot.data && boot.data.ok ? boot.data : { learner: data.learner, activity: [], notes: [] };
+    applyLearnerProfile(data.token, payload.learner || data.learner || {}, payload.activity || [], payload.notes || []);
+    return data;
   }
 
   async function syncAuthSession() {
@@ -295,7 +416,9 @@
     } else {
       state.adminUser = null;
       state.isAdmin = false;
-      if (state.phoneSession && state.phoneSession.mode === 'email') {
+      if (state.learnerToken) {
+        await restoreLearnerToken();
+      } else if (state.phoneSession && (state.phoneSession.mode === 'email' || state.phoneSession.mode === 'learner-token')) {
         savePhoneSession(null);
       }
     }
@@ -309,7 +432,7 @@
       sb.from('training_systems').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('training_questions').select('*').order('created_at', { ascending: false })
     ];
-    if (state.authUser && state.authUser.id) {
+    if (!hasLearnerToken() && state.authUser && state.authUser.id && !state.isAdmin) {
       reqs.push(sb.from('training_activity').select('*').eq('user_id', state.authUser.id));
     }
     const [sysRes, qRes, actRes] = await Promise.all(reqs);
@@ -317,9 +440,13 @@
     if (qRes.error) throw qRes.error;
     state.systems = sysRes.data || [];
     state.questions = qRes.data || [];
-    state.activityMap = {};
-    if (actRes && !actRes.error && Array.isArray(actRes.data)) {
-      for (const row of actRes.data) state.activityMap[row.system_id] = row;
+    if (hasLearnerToken()) {
+      await refreshLearnerBootstrap();
+    } else {
+      state.activityMap = {};
+      if (actRes && !actRes.error && Array.isArray(actRes.data)) {
+        for (const row of actRes.data) state.activityMap[row.system_id] = row;
+      }
     }
     state.loadedData = true;
     updateHeader();
@@ -354,12 +481,19 @@
     }
     $('#btnNavLogout', navEl).onclick = async () => {
       runCleanup();
+      const token = state.learnerToken;
+      saveLearnerToken('');
       savePhoneSession(null);
       savePendingProfile(null);
       state.isAdmin = false;
       state.adminUser = null;
       state.authUser = null;
       state.activityMap = {};
+      state.learnerNotes = [];
+      state.loadedData = false;
+      if (token) {
+        try { await sb.rpc('learner_logout', { p_token: token }); } catch (_) {}
+      }
       try { await sb.auth.signOut(); } catch (_) {}
       updateHeader();
       location.hash = '#/';
@@ -385,6 +519,15 @@
   async function renderRoute() {
     runCleanup();
     state.routeVersion++;
+    setTopLoading(true);
+    try {
+      await renderRouteInner();
+    } finally {
+      setTopLoading(false);
+    }
+  }
+
+  async function renderRouteInner() {
     const route = parseRoute();
     updateHeader();
     window.scrollTo(0, 0);
@@ -560,7 +703,7 @@
 
   function renderOtpGate() {
     const isReg = state.gateTab === 'register';
-    const isCode = state.otpStep === 'code';
+    const isCode = isReg && state.otpStep === 'code';
 
     let authHtml =
       '<div class="tabs">' +
@@ -568,10 +711,27 @@
         '<button type="button" id="tabReg" class="' + (isReg ? 'on' : '') + '">Бүртгүүлэх</button>' +
       '</div>';
 
-    if (!isCode) {
+    if (!isReg) {
       authHtml +=
-        '<h2>' + (isReg ? 'Бүртгэл үүсгэх' : 'Сургалтдаа нэвтрэх') + '</h2>' +
-        '<p>Хичээл үзэхийн тулд мэдээллээ оруулж, имэйлээр 6 оронтой нэг удаагийн код авна уу.</p>' +
+        '<h2>Сургалтдаа нэвтрэх</h2>' +
+        '<p>Бүртгэлтэй имэйлээ оруулаад шууд нэвтэрнэ үү (код шаардлагагүй)</p>' +
+        '<form id="loginEmailForm" novalidate>' +
+          '<label class="field-label">Имэйл хаяг <span class="req">*</span>' +
+            '<input id="inpLoginEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '">' +
+            (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
+          '</label>' +
+          '<button type="submit" class="btn-full" id="btnEmailLogin" ' + (state.otpBusy ? 'disabled' : '') + '>' +
+            busyLabel(state.otpBusy, 'Нэвтрэх', 'Шалгаж байна...') +
+          '</button>' +
+        '</form>' +
+        (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
+        (state.loginNotFound
+          ? '<button type="button" class="alt btn-full" id="btnGoRegister" style="margin-top:12px">Бүртгүүлэх рүү очих</button>'
+          : '');
+    } else if (!isCode) {
+      authHtml +=
+        '<h2>Бүртгэл үүсгэх</h2>' +
+        '<p>Анх удаа бүртгүүлэхэд имэйл рүү 1 удаа 6 оронтой код илгээнэ</p>' +
         '<form id="otpRequestForm" novalidate>' +
           '<label class="field-label">Овог, нэр <span class="req">*</span>' +
             '<input id="inpOtpName" type="text" name="name" autocomplete="name" placeholder="Жишээ: Бат-Эрдэнэ Болд" required value="' + esc(state.otpName) + '">' +
@@ -585,15 +745,13 @@
             '<input id="inpOtpEmail" type="email" name="email" autocomplete="email" placeholder="name@example.com" required value="' + esc(state.otpEmail) + '">' +
             (state.otpEmailError ? '<span class="field-err">' + esc(state.otpEmailError) + '</span>' : '') +
           '</label>' +
-          (isReg
-            ? '<label class="check-label"><input id="inpOtpConsent" type="checkbox"' + (state.otpConsent ? ' checked' : '') + ' required> <span>Бүртгэлийн мэдээлэл, үзсэн хичээл болон хугацааг сургалтын тайланд ашиглахыг зөвшөөрч байна.</span></label>'
-            : '') +
+          '<label class="check-label"><input id="inpOtpConsent" type="checkbox"' + (state.otpConsent ? ' checked' : '') + ' required> <span>Бүртгэлийн мэдээлэл, үзсэн хичээл болон хугацааг сургалтын тайланд ашиглахыг зөвшөөрч байна.</span></label>' +
           '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
-            (state.otpBusy ? 'Илгээж байна…' : '6 оронтой код авах') +
+            busyLabel(state.otpBusy, 'Баталгаажуулах код авах', 'Код илгээж байна...') +
           '</button>' +
         '</form>' +
         (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
-        '<p class="hint">Таны имэйл рүү 6 оронтой нэг удаагийн баталгаажуулах код очно. Ирэхгүй бол Spam / Junk хавтсаа шалгаарай.</p>';
+        '<p class="hint">Баталгаажсаны дараа дараагийн удаа зөвхөн бүртгэлтэй имэйлээрээ, кодгүйгээр нэвтэрнэ.</p>';
     } else {
       authHtml +=
         '<h2>Кодоо оруулна уу</h2>' +
@@ -605,7 +763,7 @@
             ).join('') +
           '</div>' +
           '<button type="submit" class="btn-full" ' + (state.otpBusy ? 'disabled' : '') + '>' +
-            (state.otpBusy ? 'Шалгаж байна…' : 'Баталгаажуулах') +
+            busyLabel(state.otpBusy, 'Баталгаажуулах', 'Баталгаажуулж байна...') +
           '</button>' +
         '</form>' +
         (state.otpError ? '<div role="alert" class="msg-err">' + esc(state.otpError) + '</div>' : '') +
@@ -632,14 +790,65 @@
       state.gateTab = 'login';
       state.otpStep = 'form';
       state.otpError = '';
+      state.loginNotFound = false;
       renderOtpGate();
     };
     $('#tabReg', mainEl).onclick = () => {
       state.gateTab = 'register';
       state.otpStep = 'form';
       state.otpError = '';
+      state.loginNotFound = false;
       renderOtpGate();
     };
+
+    if (!isReg) {
+      const form = $('#loginEmailForm', mainEl);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        state.otpEmail = $('#inpLoginEmail', mainEl).value.trim().toLowerCase();
+        state.otpEmailError = validEmail(state.otpEmail) ? '' : 'Зөв имэйл хаяг оруулна уу.';
+        state.otpError = '';
+        state.loginNotFound = false;
+        if (state.otpEmailError) {
+          renderOtpGate();
+          return;
+        }
+        state.otpBusy = true;
+        renderOtpGate();
+        setTopLoading(true);
+        try {
+          const res = await loginLearnerByEmail(state.otpEmail);
+          if (!res || !res.ok) {
+            state.loginNotFound = true;
+            state.otpError = 'Энэ имэйл бүртгэлгүй байна — эхлээд «Бүртгүүлэх» хэсгээр 1 удаа кодоор баталгаажуулаарай.';
+            return;
+          }
+          state.loadedData = false;
+          toast('Амжилттай нэвтэрлээ. Тавтай морилно уу.', 'ok');
+          await loadPortalData(true);
+          renderRoute();
+        } catch (err) {
+          state.otpError = authErrorMessage(err);
+        } finally {
+          state.otpBusy = false;
+          setTopLoading(false);
+          if (!hasPortalAccess()) renderOtpGate();
+        }
+      };
+      const goReg = $('#btnGoRegister', mainEl);
+      if (goReg) {
+        goReg.onclick = () => {
+          state.gateTab = 'register';
+          state.otpStep = 'form';
+          state.otpError = '';
+          state.loginNotFound = false;
+          renderOtpGate();
+          const emailInput = $('#inpOtpEmail', mainEl);
+          if (emailInput) emailInput.focus();
+        };
+      }
+      return;
+    }
 
     if (!isCode) {
       const form = $('#otpRequestForm', mainEl);
@@ -658,12 +867,39 @@
         state.otpNameError = validName(state.otpName) ? '' : 'Овог, нэрээ бүрэн оруулна уу (2–80 тэмдэгт).';
         state.otpPhoneError = state.otpPhone.length === 8 ? '' : '8 оронтой утасны дугаар оруулна уу.';
         state.otpEmailError = validEmail(state.otpEmail) ? '' : 'Зөв имэйл хаяг оруулна уу.';
-        state.otpError = isReg && !state.otpConsent ? 'Үйлчилгээний нөхцөлийг зөвшөөрнө үү.' : '';
+        state.otpError = !state.otpConsent ? 'Үйлчилгээний нөхцөлийг зөвшөөрнө үү.' : '';
 
         if (state.otpNameError || state.otpPhoneError || state.otpEmailError || state.otpError) {
           renderOtpGate();
           return;
         }
+
+        state.otpBusy = true;
+        renderOtpGate();
+        setTopLoading(true);
+        try {
+          const existing = await sb.rpc('learner_login_by_email', { p_email: state.otpEmail });
+          if (existing.error) throw existing.error;
+          if (existing.data && existing.data.ok) {
+            const boot = await sb.rpc('learner_session_bootstrap', { p_token: existing.data.token });
+            const payload = boot.data && boot.data.ok ? boot.data : { learner: existing.data.learner, activity: [], notes: [] };
+            applyLearnerProfile(existing.data.token, payload.learner || existing.data.learner || {}, payload.activity || [], payload.notes || []);
+            state.otpBusy = false;
+            state.loadedData = false;
+            toast('Энэ имэйл аль хэдийн бүртгэлтэй тул шууд нэвтрүүллээ.', 'ok');
+            await loadPortalData(true);
+            renderRoute();
+            return;
+          }
+        } catch (err) {
+          state.otpBusy = false;
+          state.otpError = authErrorMessage(err);
+          setTopLoading(false);
+          renderOtpGate();
+          return;
+        }
+        setTopLoading(false);
+        state.otpBusy = false;
         await requestEmailOtp(false);
       };
     } else {
@@ -879,7 +1115,7 @@
         '<h3>Миний тэмдэглэл</h3>' +
         '<form id="noteForm">' +
           '<textarea id="noteInput" maxlength="2000" placeholder="Тэмдэглэл бичих…" required></textarea>' +
-          '<button type="submit" class="btn-full" id="btnSaveNote">Хадгалах</button>' +
+          '<button type="submit" class="btn-full" id="btnSaveNote">Тэмдэглэл хадгалах</button>' +
         '</form>' +
         '<div id="noteErr" class="msg-err" role="alert"></div>' +
         '<div id="notesList" class="note-list"><small>Тэмдэглэл ачаалж байна…</small></div>' +
@@ -909,7 +1145,7 @@
     };
 
     const sendHeartbeat = async (deltaMs, pct, pos, completed) => {
-      if (!state.authUser || !state.authUser.id) return;
+      if (!learnerIdentity() && !hasLearnerToken()) return;
       const safeDelta = Math.max(0, Math.min(Math.round(deltaMs || 0), 60000));
       const safePct = Math.max(localPct, Math.min(100, Math.round(pct || 0)));
       const done = Boolean(localDone || completed || safePct >= 85);
@@ -919,7 +1155,7 @@
       localPct = done ? 100 : safePct;
       localDone = done;
       state.activityMap[sys.id] = {
-        user_id: state.authUser.id,
+        user_id: learnerIdentity() || null,
         system_id: sys.id,
         spent_ms: localSpentMs,
         watched_pct: localPct,
@@ -930,13 +1166,24 @@
       refreshStatUi();
 
       try {
-        await sb.rpc('record_training_watch', {
-          p_system_id: sys.id,
-          p_delta_ms: safeDelta,
-          p_watched_pct: localPct,
-          p_last_position: Number(pos) || 0,
-          p_completed: done
-        });
+        if (hasLearnerToken()) {
+          await sb.rpc('learner_record_watch', {
+            p_token: state.learnerToken,
+            p_system_id: sys.id,
+            p_delta_ms: safeDelta,
+            p_watched_pct: localPct,
+            p_last_position: Number(pos) || 0,
+            p_completed: done
+          });
+        } else {
+          await sb.rpc('record_training_watch', {
+            p_system_id: sys.id,
+            p_delta_ms: safeDelta,
+            p_watched_pct: localPct,
+            p_last_position: Number(pos) || 0,
+            p_completed: done
+          });
+        }
       } catch (_) {}
     };
 
@@ -1030,23 +1277,34 @@
     async function loadNotes() {
       const host = $('#notesList', mainEl);
       if (!host) return;
-      if (!state.authUser || !state.authUser.id) {
+      if (!hasLearnerToken() && (!state.authUser || !state.authUser.id)) {
         host.innerHTML = '<small>Тэмдэглэл хадгалахын тулд нэвтэрнэ үү.</small>';
         return;
       }
-      const { data, error } = await sb
-        .from('training_notes')
-        .select('id, body, created_at')
-        .eq('user_id', state.authUser.id)
-        .eq('system_id', sys.id)
-        .order('created_at', { ascending: false });
+      let rows = [];
+      if (hasLearnerToken()) {
+        const okBoot = await refreshLearnerBootstrap();
+        if (myVersion !== state.routeVersion || !host.isConnected) return;
+        if (!okBoot) {
+          host.innerHTML = '<div class="msg-err">Нэвтрэх хугацаа дууссан байна. Дахин нэвтэрнэ үү.</div>';
+          return;
+        }
+        rows = (state.learnerNotes || []).filter(n => n.system_id === sys.id);
+      } else {
+        const { data, error } = await sb
+          .from('training_notes')
+          .select('id, body, created_at, system_id')
+          .eq('user_id', state.authUser.id)
+          .eq('system_id', sys.id)
+          .order('created_at', { ascending: false });
 
-      if (myVersion !== state.routeVersion || !host.isConnected) return;
-      if (error) {
-        host.innerHTML = '<div class="msg-err">' + esc(error.message) + '</div>';
-        return;
+        if (myVersion !== state.routeVersion || !host.isConnected) return;
+        if (error) {
+          host.innerHTML = '<div class="msg-err">' + esc(error.message) + '</div>';
+          return;
+        }
+        rows = data || [];
       }
-      const rows = data || [];
       if (!rows.length) {
         host.innerHTML = '<small>Одоогоор тэмдэглэл байхгүй байна.</small>';
         return;
@@ -1061,7 +1319,13 @@
       host.querySelectorAll('[data-del-note]').forEach(btn => {
         btn.onclick = async () => {
           btn.disabled = true;
-          const { error: delErr } = await sb.from('training_notes').delete().eq('id', btn.dataset.delNote);
+          let delErr = null;
+          if (hasLearnerToken()) {
+            const delRes = await sb.rpc('learner_delete_note', { p_token: state.learnerToken, p_note_id: btn.dataset.delNote });
+            if (delRes.error || !delRes.data || !delRes.data.ok) delErr = delRes.error || { message: 'Устгаж чадсангүй' };
+          } else {
+            ({ error: delErr } = await sb.from('training_notes').delete().eq('id', btn.dataset.delNote));
+          }
           if (delErr) {
             toast('Тэмдэглэл устгахад алдаа гарлаа: ' + delErr.message, 'err');
             btn.disabled = false;
@@ -1081,17 +1345,23 @@
       const body = ta.value.trim();
       errEl.textContent = '';
       if (!body) return;
-      if (!state.authUser || !state.authUser.id) {
+      if (!hasLearnerToken() && (!state.authUser || !state.authUser.id)) {
         errEl.textContent = 'Тэмдэглэл хадгалахын тулд дахин нэвтэрнэ үү.';
         return;
       }
-      btn.disabled = true;
-      const { error } = await sb.from('training_notes').insert({
-        user_id: state.authUser.id,
-        system_id: sys.id,
-        body
-      });
-      btn.disabled = false;
+      setBtnBusy(btn, true, 'Хадгалж байна...');
+      let error = null;
+      if (hasLearnerToken()) {
+        const addRes = await sb.rpc('learner_add_note', { p_token: state.learnerToken, p_system_id: sys.id, p_body: body });
+        if (addRes.error || !addRes.data || !addRes.data.ok) error = addRes.error || { message: 'Тэмдэглэл хадгалж чадсангүй' };
+      } else {
+        ({ error } = await sb.from('training_notes').insert({
+          user_id: state.authUser.id,
+          system_id: sys.id,
+          body
+        }));
+      }
+      setBtnBusy(btn, false);
       if (error) {
         errEl.textContent = error.message;
         return;
@@ -1113,15 +1383,25 @@
         toast('Асуултаа дэлгэрэнгүй бичнэ үү', 'err');
         return;
       }
-      btn.disabled = true;
+      setBtnBusy(btn, true, 'Илгээж байна...');
       try {
-        const { error } = await sb.rpc('submit_training_question', {
-          p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
-          p_system_id: sys.id,
-          p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
-          p_question: question
-        });
-        if (error) throw error;
+        if (hasLearnerToken() && !state.isAdmin) {
+          const qRes = await sb.rpc('learner_submit_question', {
+            p_token: state.learnerToken,
+            p_system_id: sys.id,
+            p_question: question
+          });
+          if (qRes.error) throw qRes.error;
+          if (!qRes.data || !qRes.data.ok) throw new Error('Асуулт илгээхэд алдаа гарлаа');
+        } else {
+          const { error } = await sb.rpc('submit_training_question', {
+            p_session_token: state.phoneSession && state.phoneSession.session_token ? state.phoneSession.session_token : null,
+            p_system_id: sys.id,
+            p_asker_name: state.phoneSession ? (state.phoneSession.name || '') : 'ТЦҮЗГ Админ',
+            p_question: question
+          });
+          if (error) throw error;
+        }
         ta.value = '';
         await loadPortalData(true);
         const fresh = state.questions.filter(q => q.system_id === sys.id);
@@ -1130,7 +1410,7 @@
       } catch (err) {
         toast(err.message || 'Асуулт илгээхэд алдаа гарлаа', 'err');
       } finally {
-        btn.disabled = false;
+        setBtnBusy(btn, false);
       }
     };
   }
@@ -1552,10 +1832,14 @@
       }
     };
 
-    $('#btnRepFilter', host).onclick = () => {
+    $('#btnRepFilter', host).onclick = async () => {
+      const btn = $('#btnRepFilter', host);
       state.reportPreset = 'custom';
       host.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('on'));
-      loadReport();
+      setBtnBusy(btn, true, 'Шүүж байна...');
+      setTopLoading(true);
+      try { await loadReport(); }
+      finally { setBtnBusy(btn, false); setTopLoading(false); }
     };
     loadReport();
   }
@@ -1620,21 +1904,18 @@
 
       const domain = CFG.loginDomain || 'file-portal.local';
       const email = rawUser.includes('@') ? rawUser : (rawUser + '@' + domain);
-      btn.disabled = true;
-      btn.textContent = 'Шалгаж байна…';
+      setBtnBusy(btn, true, 'Шалгаж байна...');
 
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error || !data || !data.user) {
         errEl.textContent = 'Нэвтрэх нэр эсвэл нууц үг буруу байна.';
-        btn.disabled = false;
-        btn.textContent = 'Нэвтрэх';
+        setBtnBusy(btn, false);
         return;
       }
       if (!isStaffUser(data.user)) {
         await sb.auth.signOut();
         errEl.textContent = 'Энэ бүртгэл админ эрхгүй байна.';
-        btn.disabled = false;
-        btn.textContent = 'Нэвтрэх';
+        setBtnBusy(btn, false);
         return;
       }
 
@@ -1862,8 +2143,7 @@
         updated_at: new Date().toISOString()
       };
 
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Хадгалж байна…';
+      setBtnBusy(saveBtn, true, 'Хадгалж байна...');
       let err;
       if (isEdit) {
         ({ error: err } = await sb.from('training_systems').update(payload).eq('id', existing.id));
@@ -1872,8 +2152,7 @@
       }
       if (err) {
         errEl.textContent = err.message;
-        saveBtn.disabled = false;
-        saveBtn.textContent = isEdit ? 'Хадгалах' : 'Нэмэх';
+        setBtnBusy(saveBtn, false);
         return;
       }
 
@@ -1902,8 +2181,14 @@
       }
     });
 
-    await syncAuthSession();
-    await renderRoute();
+    mainEl.innerHTML = bootLoaderHtml();
+    setTopLoading(true);
+    try {
+      await syncAuthSession();
+      await renderRoute();
+    } finally {
+      setTopLoading(false);
+    }
   }
 
   init();
