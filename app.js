@@ -56,6 +56,10 @@
     authUser: null,
     learnerToken: loadLearnerToken(),
     learnerNotes: [],
+    myRatings: {},
+    ratingSummaries: {},
+    adminRatings: null,
+    ratingPrompted: {},
     phoneSession: loadPhoneSession(),
     loginNotFound: false,
     adminUser: null,
@@ -531,7 +535,41 @@
     } catch (_) {}
   }
 
-  function applyLearnerProfile(token, learner, activity, notes) {
+  function applyRatingSummaries(list) {
+    state.ratingSummaries = {};
+    (Array.isArray(list) ? list : []).forEach(r => {
+      if (r && r.system_id) state.ratingSummaries[r.system_id] = { avg_rating: Number(r.avg_rating) || 0, rating_count: Number(r.rating_count) || 0 };
+    });
+  }
+  function applyMyRatings(list) {
+    state.myRatings = {};
+    (Array.isArray(list) ? list : []).forEach(r => { if (r && r.system_id) state.myRatings[r.system_id] = r; });
+  }
+  async function loadRatingSummaries() {
+    try {
+      const { data, error } = await sb.rpc('get_training_rating_summaries');
+      if (!error) applyRatingSummaries(data || []);
+    } catch (_) {}
+  }
+  function getRatingSummary(sysId) {
+    const s = state.ratingSummaries[sysId];
+    return s && s.rating_count > 0 ? s : null;
+  }
+  function fmtAvg(n) { return (Math.round((Number(n) || 0) * 10) / 10).toFixed(1); }
+
+  const RATING_LABELS = ['', 'Хангалтгүй', 'Сайжруулах хэрэгтэй', 'Дундаж', 'Сайн', 'Маш сайн'];
+  const STAR_PATH = 'M12 2.6l2.86 5.8 6.4.93-4.63 4.51 1.09 6.37L12 17.2l-5.72 3.01 1.09-6.37L2.74 9.33l6.4-.93L12 2.6z';
+  function starIcon(size = 14, cls = '') {
+    return '<svg class="star-ico ' + cls + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg>';
+  }
+  function starsRowHtml(value, size = 12) {
+    const v = Math.round(Number(value) || 0);
+    let h = '<span class="stars-row" aria-hidden="true">';
+    for (let i = 1; i <= 5; i++) h += starIcon(size, i <= v ? 'on' : '');
+    return h + '</span>';
+  }
+
+  function applyLearnerProfile(token, learner, activity, notes, myRatings, summaries) {
     saveLearnerToken(token);
     const name = String((learner && learner.full_name) || '').trim();
     const email = String((learner && learner.email) || '').trim().toLowerCase();
@@ -545,6 +583,8 @@
     state.activityMap = {};
     (activity || []).forEach(row => { if (row && row.system_id) state.activityMap[row.system_id] = row; });
     state.learnerNotes = Array.isArray(notes) ? notes : [];
+    if (myRatings !== undefined) applyMyRatings(myRatings);
+    if (summaries !== undefined) applyRatingSummaries(summaries);
   }
 
   async function refreshLearnerBootstrap() {
@@ -556,7 +596,7 @@
       state.learnerNotes = [];
       return false;
     }
-    applyLearnerProfile(state.learnerToken, data.learner || {}, data.activity || [], data.notes || []);
+    applyLearnerProfile(state.learnerToken, data.learner || {}, data.activity || [], data.notes || [], data.my_ratings || [], data.rating_summaries || []);
     return true;
   }
 
@@ -595,7 +635,7 @@
     if (!data || !data.ok) return data || { ok: false, reason: 'not_found' };
     const boot = await sb.rpc('learner_session_bootstrap', { p_token: data.token });
     const payload = boot.data && boot.data.ok ? boot.data : { learner: data.learner, activity: [], notes: [] };
-    applyLearnerProfile(data.token, payload.learner || data.learner, payload.activity || [], payload.notes || []);
+    applyLearnerProfile(data.token, payload.learner || data.learner, payload.activity || [], payload.notes || [], payload.my_ratings || [], payload.rating_summaries || []);
     return { ok: true };
   }
 
@@ -622,9 +662,11 @@
       if (qRes.error) throw qRes.error;
       state.systems = sysRes.data || [];
       state.questions = qRes.data || [];
+      let bootstrapped = false;
       if (state.learnerToken) {
-        await refreshLearnerBootstrap();
-      } else if (state.authUser && !state.isAdmin) {
+        bootstrapped = await refreshLearnerBootstrap();
+      }
+      if (!bootstrapped && state.authUser && !state.isAdmin) {
         const [actRes, noteRes] = await Promise.all([
           sb.from('training_activity').select('*').eq('user_id', state.authUser.id),
           sb.from('training_notes').select('*').eq('user_id', state.authUser.id).order('created_at', { ascending: false })
@@ -632,6 +674,14 @@
         state.activityMap = {};
         ((actRes && actRes.data) || []).forEach(r => { state.activityMap[r.system_id] = r; });
         state.learnerNotes = (noteRes && noteRes.data) || [];
+        try {
+          const myRes = await sb.from('training_ratings').select('*').eq('user_id', state.authUser.id);
+          applyMyRatings((myRes && myRes.data) || []);
+        } catch (_) {}
+        await loadRatingSummaries();
+      } else {
+        if (state.isAdmin) state.myRatings = {};
+        await loadRatingSummaries();
       }
       state.loadedData = true;
     } finally {
@@ -645,7 +695,7 @@
     saveLearnerToken('');
     savePhoneSession(null);
     state.authUser = null; state.adminUser = null; state.isAdmin = false;
-    state.activityMap = {}; state.learnerNotes = []; state.loadedData = false;
+    state.activityMap = {}; state.learnerNotes = []; state.myRatings = {}; state.ratingSummaries = {}; state.adminRatings = null; state.loadedData = false;
     state.otpStep = 'form'; state.otpError = '';
     location.hash = '#/';
     renderRoute();
@@ -1001,6 +1051,17 @@
       (pct > 0 ? '<div class="thumb-prog"><div class="thumb-prog-fill' + (done ? ' done' : '') + '" style="width:' + Math.min(100, pct) + '%"></div></div>' : '');
   }
 
+  function ratingPillHtml(sysId) {
+    const s = getRatingSummary(sysId);
+    if (!s) return '';
+    return '<span class="rating-pill tnum" title="Дундаж үнэлгээ · ' + s.rating_count + ' үнэлгээ">' + starIcon(11, 'on') + fmtAvg(s.avg_rating) + '</span>';
+  }
+  function lessonRatingMetaHtml(sysId) {
+    const s = getRatingSummary(sysId);
+    if (!s) return '';
+    return '<span class="meta-sep">·</span><span class="lesson-rating-meta tnum" title="Дундаж үнэлгээ">' + starIcon(13, 'on') + '<b>' + fmtAvg(s.avg_rating) + '</b><span class="rating-count">(' + s.rating_count + ')</span></span>';
+  }
+
   function renderCatalog() {
     const activeSystems = state.systems.filter(s => s.is_active !== false);
     const totalCount = activeSystems.length;
@@ -1129,7 +1190,7 @@
               '<div class="lesson-status-row"><span class="status-dot-label ' + statusCls + ' tnum"><span class="status-dot"></span>' + statusTxt + '</span></div>' +
               '<h2 class="lesson-card-title">' + esc(s.title) + '</h2>' +
               '<p class="lesson-card-desc">' + esc(s.description || 'Алхамчилсан видео заавар') + '</p>' +
-              '<div class="lesson-card-foot">' + (hasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '<span></span>') + '<span class="card-cue">Үзэх →</span></div>' +
+              '<div class="lesson-card-foot"><span class="card-foot-left">' + (hasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '') + ratingPillHtml(s.id) + '</span><span class="card-cue">Үзэх →</span></div>' +
             '</div>' +
           '</article>';
         }).join('') + '</div>'
@@ -1212,6 +1273,205 @@
     state.cleanups.push(() => document.removeEventListener('keydown', onKey));
   }
 
+
+  function ratingStarsHtml(selected, attr) {
+    let h = '';
+    for (let i = 1; i <= 5; i++) {
+      h += '<button type="button" class="rate-star' + (i <= selected ? ' on' : '') + '" ' + attr + '="' + i + '" role="radio" aria-checked="' + (i === selected ? 'true' : 'false') + '" aria-label="' + i + ' од — ' + RATING_LABELS[i] + '" tabindex="' + ((selected ? i === selected : i === 1) ? '0' : '-1') + '">' +
+        '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg></button>';
+    }
+    return h;
+  }
+  function ratingLabelText(v, saved) {
+    if (!v) return 'Одоо дарж үнэлнэ үү';
+    return v + ' — ' + RATING_LABELS[v] + (saved ? ' · Таны үнэлгээ' : '');
+  }
+
+  function renderRatingCardHtml(sysId) {
+    const mine = state.myRatings[sysId] || null;
+    const sel = mine ? Number(mine.rating) || 0 : 0;
+    const sum = getRatingSummary(sysId);
+    return '<section class="rating-card" id="ratingCard" aria-labelledby="ratingCardTitle">' +
+      '<div class="rating-card-head">' +
+        '<div><h3 class="rating-card-title" id="ratingCardTitle">Энэ хичээлийг үнэлэх</h3>' +
+        '<p class="rating-card-sub">Таны үнэлгээ сургалтын чанарыг сайжруулахад тусална.</p></div>' +
+        '<span class="rating-card-avg tnum" id="ratingCardAvg">' + (sum ? starIcon(13, 'on') + '<b>' + fmtAvg(sum.avg_rating) + '</b><span class="rating-count">(' + sum.rating_count + ')</span>' : '<span class="rating-count">Одоогоор үнэлгээгүй</span>') + '</span>' +
+      '</div>' +
+      '<div class="rating-stars-row">' +
+        '<div class="rate-stars" id="rateStars" role="radiogroup" aria-label="5 одтой үнэлгээ" data-selected="' + sel + '">' + ratingStarsHtml(sel, 'data-rate') + '</div>' +
+        '<span class="rate-label tnum' + (sel ? ' has-val' : '') + '" id="rateLabel" aria-live="polite">' + esc(ratingLabelText(sel, Boolean(mine))) + '</span>' +
+      '</div>' +
+      '<div class="rating-comment">' +
+        '<textarea id="ratingComment" class="textarea" rows="2" maxlength="2000" placeholder="Санал хүсэлтээ бичих (заавал биш)…">' + esc(mine && mine.comment ? mine.comment : '') + '</textarea>' +
+        '<div class="rating-comment-foot"><span class="field-hint" id="ratingSavedHint">' + (mine ? 'Та өмнө нь үнэлсэн. Хүсвэл шинэчилж болно.' : '') + '</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btnSubmitRating"' + (sel ? '' : ' disabled') + '>' + (mine ? 'Үнэлгээ шинэчлэх' : 'Үнэлгээ илгээх') + '</button></div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function refreshRatingDisplays(sysId) {
+    const slot = $('#lessonRatingMetaSlot', mainEl);
+    if (slot) slot.innerHTML = lessonRatingMetaHtml(sysId);
+    const avg = $('#ratingCardAvg', mainEl);
+    if (avg) {
+      const sum = getRatingSummary(sysId);
+      avg.innerHTML = sum ? starIcon(13, 'on') + '<b>' + fmtAvg(sum.avg_rating) + '</b><span class="rating-count">(' + sum.rating_count + ')</span>' : '<span class="rating-count">Одоогоор үнэлгээгүй</span>';
+    }
+  }
+
+  function paintStars(container, value, attr) {
+    if (!container) return;
+    container.querySelectorAll('[' + attr + ']').forEach(b => {
+      const i = Number(b.getAttribute(attr));
+      b.classList.toggle('on', i <= value);
+      if (attr === 'data-rate') {
+        b.setAttribute('aria-checked', i === Number(container.dataset.selected) ? 'true' : 'false');
+        b.tabIndex = (Number(container.dataset.selected) ? i === Number(container.dataset.selected) : i === 1) ? 0 : -1;
+      }
+    });
+  }
+
+  function bindRatingCard(sys) {
+    const group = $('#rateStars', mainEl);
+    if (!group) return;
+    const label = $('#rateLabel', mainEl);
+    const btn = $('#btnSubmitRating', mainEl);
+    const commentEl = $('#ratingComment', mainEl);
+    const setSelected = (v, pop) => {
+      group.dataset.selected = String(v);
+      paintStars(group, v, 'data-rate');
+      if (label) { label.textContent = ratingLabelText(v, false); label.classList.toggle('has-val', v > 0); }
+      if (btn) btn.disabled = !(v >= 1);
+      if (pop) {
+        const b = group.querySelector('[data-rate="' + v + '"]');
+        if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+      }
+    };
+    group.querySelectorAll('[data-rate]').forEach(b => {
+      const v = Number(b.dataset.rate);
+      b.onmouseenter = () => { paintStars(group, v, 'data-rate'); if (label) { label.textContent = ratingLabelText(v, false); label.classList.add('has-val'); } };
+      b.onclick = () => setSelected(v, true);
+      b.onkeydown = e => {
+        const cur = Number(group.dataset.selected) || 0;
+        let next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = Math.min(5, (cur || 0) + 1);
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = Math.max(1, (cur || 1) - 1);
+        if (next) { e.preventDefault(); setSelected(next, true); const nb = group.querySelector('[data-rate="' + next + '"]'); if (nb) nb.focus(); }
+      };
+    });
+    group.onmouseleave = () => {
+      const sel = Number(group.dataset.selected) || 0;
+      paintStars(group, sel, 'data-rate');
+      if (label) { label.textContent = ratingLabelText(sel, Boolean(state.myRatings[sys.id]) && sel === Number(state.myRatings[sys.id].rating)); label.classList.toggle('has-val', sel > 0); }
+    };
+
+    const openCard = (preselect) => {
+      state.lessonDetailTab = 'overview';
+      mainEl.querySelectorAll('.detail-tab').forEach(b => b.classList.toggle('active', b.dataset.dtab === 'overview'));
+      const po = $('#paneOverview', mainEl); if (po) po.hidden = false;
+      const pp = $('#panePdf', mainEl); if (pp) pp.hidden = true;
+      const pq = $('#paneQa', mainEl); if (pq) pq.hidden = true;
+      if (preselect) setSelected(preselect, true);
+      const card = $('#ratingCard', mainEl);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.remove('highlight'); void card.offsetWidth; card.classList.add('highlight');
+        setTimeout(() => card.classList.remove('highlight'), 1800);
+      }
+    };
+    bindRatingCard.openCard = openCard;
+
+    if (btn) btn.onclick = async () => {
+      const v = Number(group.dataset.selected) || 0;
+      if (v < 1 || v > 5) { toast('Эхлээд 1–5 одоор үнэлнэ үү', 'err'); return; }
+      const comment = (commentEl ? commentEl.value : '').trim();
+      const prevMine = state.myRatings[sys.id] ? { ...state.myRatings[sys.id] } : null;
+      const prevSum = state.ratingSummaries[sys.id] ? { ...state.ratingSummaries[sys.id] } : null;
+      // optimistic update
+      const base = prevSum || { avg_rating: 0, rating_count: 0 };
+      let nCount = base.rating_count, nAvg;
+      if (prevMine) {
+        nAvg = nCount > 0 ? ((base.avg_rating * nCount) - (Number(prevMine.rating) || 0) + v) / nCount : v;
+      } else {
+        nCount = base.rating_count + 1;
+        nAvg = ((base.avg_rating * base.rating_count) + v) / nCount;
+      }
+      state.ratingSummaries[sys.id] = { avg_rating: Math.round(nAvg * 100) / 100, rating_count: nCount };
+      state.myRatings[sys.id] = { ...(prevMine || {}), system_id: sys.id, rating: v, comment: comment || null };
+      refreshRatingDisplays(sys.id);
+      setBtnBusy(btn, true, 'Хадгалж байна…');
+      try {
+        let saved = null, summary = null;
+        if (state.learnerToken) {
+          const { data, error } = await sb.rpc('learner_submit_rating', { p_token: state.learnerToken, p_system_id: sys.id, p_rating: v, p_comment: comment || null });
+          if (error || !data || !data.ok) throw error || new Error((data && data.reason) || 'rating_failed');
+          saved = data.rating; summary = data.summary;
+        } else if (state.authUser) {
+          const sess = state.phoneSession || {};
+          const { data, error } = await sb.from('training_ratings').upsert({
+            system_id: sys.id, user_id: state.authUser.id, rating: v, comment: comment || null,
+            learner_name: state.isAdmin ? 'Админ' : (sess.name || null), learner_email: sess.email || state.authUser.email || null,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'system_id,user_id' }).select('*').single();
+          if (error) throw error;
+          saved = data;
+          await loadRatingSummaries();
+        } else {
+          throw new Error('no_identity');
+        }
+        if (saved) state.myRatings[sys.id] = saved;
+        if (summary && summary.system_id) state.ratingSummaries[sys.id] = { avg_rating: Number(summary.avg_rating) || 0, rating_count: Number(summary.rating_count) || 0 };
+        refreshRatingDisplays(sys.id);
+        btn.dataset.origHtml = 'Үнэлгээ шинэчлэх';
+        btn.textContent = 'Үнэлгээ шинэчлэх';
+        if (label) label.textContent = ratingLabelText(v, true);
+        const hint = $('#ratingSavedHint', mainEl); if (hint) hint.textContent = 'Та өмнө нь үнэлсэн. Хүсвэл шинэчилж болно.';
+        const prompt = $('#ratingPrompt', mainEl); if (prompt) dismissRatingPrompt(prompt);
+        toast('Үнэлгээ хадгалагдлаа — баярлалаа!', 'ok');
+      } catch (_) {
+        if (prevMine) state.myRatings[sys.id] = prevMine; else delete state.myRatings[sys.id];
+        if (prevSum) state.ratingSummaries[sys.id] = prevSum; else delete state.ratingSummaries[sys.id];
+        refreshRatingDisplays(sys.id);
+        toast('Үнэлгээ хадгалахад алдаа гарлаа', 'err');
+      } finally {
+        setBtnBusy(btn, false);
+      }
+    };
+  }
+
+  function dismissRatingPrompt(el) {
+    if (!el || el.classList.contains('leaving')) return;
+    el.classList.add('leaving');
+    setTimeout(() => { if (el.parentNode) el.parentNode.innerHTML = ''; }, 220);
+  }
+
+  function showRatingPrompt(sys) {
+    if (state.myRatings[sys.id] || state.ratingPrompted[sys.id]) return;
+    const slot = $('#ratingPromptSlot', mainEl);
+    if (!slot || slot.querySelector('#ratingPrompt')) return;
+    state.ratingPrompted[sys.id] = true;
+    slot.innerHTML = '<div class="rating-prompt" id="ratingPrompt" role="status">' +
+      '<span class="rating-prompt-ico">' + starIcon(16, 'on') + '</span>' +
+      '<span class="rating-prompt-text">Хичээл дууслаа — та 5 одоор үнэлгээ үлдээнэ үү</span>' +
+      '<span class="prompt-stars" id="promptStars" role="radiogroup" aria-label="Хурдан үнэлгээ">' +
+        [1, 2, 3, 4, 5].map(i => '<button type="button" class="prompt-star" data-prompt-rate="' + i + '" aria-label="' + i + ' од — ' + RATING_LABELS[i] + '"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg></button>').join('') +
+      '</span>' +
+      '<button type="button" class="rating-prompt-close" id="btnDismissRatingPrompt" aria-label="Хаах">×</button>' +
+    '</div>';
+    const ps = $('#promptStars', slot);
+    ps.querySelectorAll('[data-prompt-rate]').forEach(b => {
+      const v = Number(b.dataset.promptRate);
+      b.onmouseenter = () => paintStars(ps, v, 'data-prompt-rate');
+      b.onclick = () => {
+        paintStars(ps, v, 'data-prompt-rate');
+        b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+        if (bindRatingCard.openCard) bindRatingCard.openCard(v);
+      };
+    });
+    ps.onmouseleave = () => paintStars(ps, 0, 'data-prompt-rate');
+    $('#btnDismissRatingPrompt', slot).onclick = () => dismissRatingPrompt($('#ratingPrompt', slot));
+  }
+
   function renderLessonWorkspace(slug) {
     const activeSystems = state.systems.filter(s => s.is_active !== false);
     const sys = state.systems.find(s => s.slug === slug);
@@ -1258,7 +1518,8 @@
                 '<div class="step-text">' + esc(st) + '</div></button>';
             }).join('') +
           '</div>'
-        : '');
+        : '') +
+      renderRatingCardHtml(sys.id);
 
     const pdfHtml = hasPdf
       ? '<div class="pdf-card"><div class="pdf-card-left"><div class="pdf-icon-box">' + ICO.pdf + '</div><div><div class="pdf-name">' + esc(pdfName) + '</div><div class="pdf-sub">PDF гарын авлага · Хэвлэх болон хадгалахад бэлэн</div></div></div>' +
@@ -1292,12 +1553,14 @@
                   '<div class="kbd-hint"><kbd>Space</kbd> · <kbd>J</kbd>/<kbd>L</kbd> ±10с · <kbd>F</kbd></div>' +
                 '</div>'
               : '') +
+            '<div id="ratingPromptSlot"></div>' +
             '<div class="lesson-head-row"><div>' +
               '<h1 class="lesson-main-title">' + esc(sys.title) + '</h1>' +
               '<div class="lesson-meta-line tnum"><span>' + esc(sys.category || 'Ерөнхий') + '</span>' +
                 (sys.duration ? '<span class="meta-sep">·</span><span>' + esc(sys.duration) + '</span>' : '') +
                 '<span class="meta-sep">·</span><span id="lessonPctStat">' + pct + '% үзсэн</span>' +
                 (spentMs > 0 ? '<span class="meta-sep">·</span><span id="lessonSpentStat">' + formatCompactDurationMs(spentMs) + '</span>' : '') +
+                '<span id="lessonRatingMetaSlot" style="display:contents">' + lessonRatingMetaHtml(sys.id) + '</span>' +
               '</div></div>' +
               (hasPdf ? '<a class="btn btn-secondary btn-sm" href="' + esc(sys.guide_pdf_url) + '" download="' + esc(pdfName) + '" target="_blank" rel="noopener">' + ICO.download + ' PDF татах</a>' : '') +
             '</div>' +
@@ -1362,6 +1625,9 @@
         $('#sidePlaylistPane', mainEl).hidden = state.lessonSideTab !== 'playlist';
       };
     });
+
+    bindRatingCard.openCard = null;
+    bindRatingCard(sys);
 
     mainEl.querySelectorAll('.step-row[data-step-idx]').forEach(btn => {
       btn.onclick = () => {
@@ -1454,10 +1720,12 @@
       };
       videoEl.addEventListener('play', () => { playingSince = Date.now(); });
       videoEl.addEventListener('pause', () => { flushWatch(false); });
-      videoEl.addEventListener('ended', () => { flushWatch(true); });
+      videoEl.addEventListener('ended', () => { flushWatch(true); showRatingPrompt(sys); });
       videoEl.addEventListener('timeupdate', () => {
         const s = Math.floor(videoEl.currentTime || 0);
         if (s !== currentSec) { currentSec = s; if (liveTsLabel) liveTsLabel.textContent = '@ ' + formatTimestamp(currentSec); }
+        const d = videoEl.duration || 0;
+        if (d > 0 && (videoEl.currentTime / d) >= 0.9) showRatingPrompt(sys);
       });
       const tickId = setInterval(() => { if (!videoEl.paused) flushWatch(false); }, 15000);
       state.cleanups.push(() => { clearInterval(tickId); flushWatch(false); });
@@ -1625,11 +1893,13 @@
           '<div class="kpi-card"><div class="kpi-label">Суралцагчид</div><div class="kpi-val" id="kpiLearners">—</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Нийт үзсэн хугацаа</div><div class="kpi-val" id="kpiWatch">—</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Хариулаагүй асуулт</div><div class="kpi-val">' + unanswered + '</div></div>' +
+          '<div class="kpi-card kpi-rating"><div class="kpi-label">Дундаж үнэлгээ</div><div class="kpi-val" id="kpiRating">—</div><div class="kpi-sub tnum" id="kpiRatingSub"></div></div>' +
         '</div>' +
-        '<div class="detail-tabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
+        '<div class="detail-tabs admin-tabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'systems' ? ' active' : '') + '" data-atab="systems">Хичээлүүд <span class="tab-badge tnum">' + state.systems.length + '</span></button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'report' ? ' active' : '') + '" data-atab="report">Суралцагчид ба явц</button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'questions' ? ' active' : '') + '" data-atab="questions">Асуултууд <span class="tab-badge tnum">' + unanswered + '</span></button>' +
+          '<button type="button" class="detail-tab' + (state.adminTab === 'ratings' ? ' active' : '') + '" data-atab="ratings">Үнэлгээ ба санал <span class="tab-badge tnum" id="ratingTabBadge">' + (state.adminRatings ? state.adminRatings.length : '') + '</span></button>' +
         '</div>' +
         '<div id="adminTabHost"></div>' +
       '</div>';
@@ -1644,9 +1914,111 @@
       if (kL && lr && !lr.error) kL.textContent = String(lr.count ?? 0);
       if (kW && ar && !ar.error) { const sum = (ar.data || []).reduce((acc, r) => acc + (Number(r.spent_ms) || 0), 0); kW.textContent = formatShortMinutesMs(sum); }
     }).catch(() => {});
+    loadAdminRatings(true).then(rows => {
+      const k = $('#kpiRating', mainEl), ks = $('#kpiRatingSub', mainEl), tb = $('#ratingTabBadge', mainEl);
+      if (tb) tb.textContent = String(rows.length);
+      if (!k) return;
+      if (!rows.length) { k.textContent = '—'; if (ks) ks.textContent = 'Үнэлгээ алга'; return; }
+      const avg = rows.reduce((a, r) => a + (Number(r.rating) || 0), 0) / rows.length;
+      k.innerHTML = '<span class="kpi-star">' + starIcon(18, 'on') + '</span>' + fmtAvg(avg);
+      if (ks) ks.textContent = rows.length + ' үнэлгээ · ' + rows.filter(r => r.comment).length + ' санал';
+    }).catch(() => {});
     if (state.adminTab === 'systems') renderAdminSystems();
     else if (state.adminTab === 'report') renderAdminReport();
+    else if (state.adminTab === 'ratings') renderAdminRatings();
     else renderAdminQuestions();
+  }
+
+  async function loadAdminRatings(force = false) {
+    if (state.adminRatings && !force) return state.adminRatings;
+    const { data, error } = await sb.from('training_ratings').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    state.adminRatings = data || [];
+    return state.adminRatings;
+  }
+
+  function adminLessonAvgHtml(sysId, rows) {
+    const list = rows.filter(r => r.system_id === sysId);
+    if (!list.length) return '<span style="color:var(--ink-3)">—</span>';
+    const avg = list.reduce((a, r) => a + (Number(r.rating) || 0), 0) / list.length;
+    return '<span class="rating-inline tnum">' + starIcon(12, 'on') + '<b>' + fmtAvg(avg) + '</b><span class="rating-count">· ' + list.length + '</span></span>';
+  }
+
+  function renderAdminRatings() {
+    const host = $('#adminTabHost', mainEl);
+    const myVer = state.routeVersion;
+    host.innerHTML = '<div class="empty-box" style="padding:28px"><p style="margin:0">Үнэлгээ ачаалж байна…</p></div>';
+    loadAdminRatings(true).then(rows => {
+      if (myVer !== state.routeVersion || !host.isConnected) return;
+      const lessons = state.systems;
+      const total = rows.length;
+      const overall = total ? rows.reduce((a, r) => a + (Number(r.rating) || 0), 0) / total : 0;
+      const comments = rows.filter(r => r.comment && String(r.comment).trim());
+      const summaryRows = lessons.map(sx => {
+        const list = rows.filter(r => r.system_id === sx.id);
+        const dist = [0, 0, 0, 0, 0];
+        list.forEach(r => { const v = Number(r.rating); if (v >= 1 && v <= 5) dist[v - 1]++; });
+        const avg = list.length ? list.reduce((a, r) => a + (Number(r.rating) || 0), 0) / list.length : 0;
+        return { s: sx, count: list.length, avg, dist };
+      }).sort((a, b) => (b.count - a.count) || (b.avg - a.avg));
+
+      const distHtml = (dist, count) => '<div class="dist-bars" aria-label="Оддын тархалт">' + [5, 4, 3, 2, 1].map(st => {
+        const c = dist[st - 1];
+        const pct = count ? Math.round((c / count) * 100) : 0;
+        return '<div class="dist-row tnum"><span class="dist-star">' + st + starIcon(9, 'on') + '</span><span class="dist-track"><span class="dist-fill" style="width:' + pct + '%"></span></span><span class="dist-count">' + c + '</span></div>';
+      }).join('') + '</div>';
+
+      host.innerHTML =
+        '<div class="rating-summary-strip">' +
+          '<div class="rs-item"><span class="rs-label">Нийт дундаж</span><span class="rs-val tnum">' + (total ? starIcon(16, 'on') + fmtAvg(overall) : '—') + '</span></div>' +
+          '<div class="rs-item"><span class="rs-label">Нийт үнэлгээ</span><span class="rs-val tnum">' + total + '</span></div>' +
+          '<div class="rs-item"><span class="rs-label">Санал хүсэлт</span><span class="rs-val tnum">' + comments.length + '</span></div>' +
+          '<div class="rs-item"><span class="rs-label">Үнэлгээтэй хичээл</span><span class="rs-val tnum">' + summaryRows.filter(x => x.count > 0).length + ' / ' + lessons.length + '</span></div>' +
+        '</div>' +
+        '<div class="section-head-row"><h2 class="section-title">Хичээл тус бүрийн үнэлгээ</h2></div>' +
+        (lessons.length
+          ? '<div class="table-card" style="margin-bottom:26px"><div class="table-scroll"><table class="data-table rating-summary-table"><thead><tr><th>Хичээл</th><th>Ангилал</th><th>Дундаж үнэлгээ</th><th>Нийт үнэлгээний тоо</th><th style="min-width:220px">5★–1★ тархалт</th></tr></thead><tbody>' +
+            summaryRows.map(x => '<tr><td><div class="tbl-lesson-cell"><div class="tbl-thumb">' + renderThumbHtml(x.s, { mini: true }) + '</div><div style="font-weight:600;color:var(--ink)">' + esc(x.s.title) + '</div></div></td>' +
+              '<td><span class="badge badge-zinc">' + esc(x.s.category || 'Ерөнхий') + '</span></td>' +
+              '<td>' + (x.count ? '<span class="rating-inline tnum">' + starIcon(13, 'on') + '<b>' + fmtAvg(x.avg) + '</b></span>' : '<span style="color:var(--ink-3)">—</span>') + '</td>' +
+              '<td class="tnum">' + x.count + '</td>' +
+              '<td>' + distHtml(x.dist, x.count) + '</td></tr>').join('') +
+            '</tbody></table></div></div>'
+          : '<div class="empty-box" style="margin-bottom:26px"><p style="margin:0">Хичээл бүртгэгдээгүй байна.</p></div>') +
+        '<div class="section-head-row"><h2 class="section-title">Суралцагчдын санал хүсэлт</h2></div>' +
+        '<div class="toolbar-row"><div class="toolbar-group">' +
+          '<select class="input" id="fbLessonFilter" style="height:32px;width:auto;max-width:280px"><option value="">Бүх хичээл</option>' + lessons.map(sx => '<option value="' + esc(sx.id) + '">' + esc(sx.title) + '</option>').join('') + '</select>' +
+          '<select class="input" id="fbStarFilter" style="height:32px;width:auto"><option value="">Бүх үнэлгээ</option>' + [5, 4, 3, 2, 1].map(st => '<option value="' + st + '">' + st + ' од</option>').join('') + '</select>' +
+          '<label class="fb-check"><input type="checkbox" id="fbOnlyComments"> Зөвхөн сэтгэгдэлтэй</label>' +
+        '</div><div class="toolbar-group"><button type="button" class="btn btn-primary btn-sm" id="btnFbCsv">' + ICO.download + ' CSV татах</button></div></div>' +
+        '<div id="fbList"></div>';
+
+      const lessonSel = $('#fbLessonFilter', host), starSel = $('#fbStarFilter', host), onlyC = $('#fbOnlyComments', host), listEl = $('#fbList', host);
+      const titleOf = id => { const sx = state.systems.find(x => x.id === id); return sx ? sx.title : 'Устгасан хичээл'; };
+      let visible = [];
+      const draw = () => {
+        const lf = lessonSel.value, sf = starSel.value;
+        visible = rows.filter(r => (!lf || r.system_id === lf) && (!sf || Number(r.rating) === Number(sf)) && (!onlyC.checked || (r.comment && String(r.comment).trim())));
+        if (!visible.length) { listEl.innerHTML = '<div class="empty-box" style="padding:28px"><p style="margin:0">' + (rows.length ? 'Шүүлтүүрт тохирох үнэлгээ олдсонгүй.' : 'Одоогоор үнэлгээ ирээгүй байна.') + '</p></div>'; return; }
+        listEl.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table feedback-table"><thead><tr><th>Суралцагч</th><th>Хичээл</th><th>Үнэлгээ</th><th>Санал хүсэлт</th><th>Огноо</th></tr></thead><tbody>' +
+          visible.map(r => '<tr><td><div style="font-weight:500;color:var(--ink)">' + esc(r.learner_name || 'Суралцагч') + '</div><div style="font-size:12px;color:var(--ink-3)">' + esc(r.learner_email || '') + '</div></td>' +
+            '<td>' + esc(titleOf(r.system_id)) + '</td>' +
+            '<td><span class="fb-stars tnum" title="' + r.rating + ' од">' + starsRowHtml(r.rating, 12) + '<span class="fb-star-num">' + r.rating + '</span></span></td>' +
+            '<td class="fb-comment">' + (r.comment && String(r.comment).trim() ? esc(r.comment) : '<span style="color:var(--ink-3)">—</span>') + '</td>' +
+            '<td class="tnum" style="color:var(--ink-3);white-space:nowrap">' + esc(formatUbDateTime(r.updated_at || r.created_at)) + '</td></tr>').join('') +
+          '</tbody></table></div></div>';
+      };
+      lessonSel.onchange = draw; starSel.onchange = draw; onlyC.onchange = draw;
+      $('#btnFbCsv', host).onclick = () => {
+        const header = ['Суралцагч', 'Имэйл', 'Хичээл', 'Үнэлгээ', 'Санал хүсэлт', 'Огноо (UTC+8)'];
+        const lines = [header, ...visible.map(r => [r.learner_name || 'Суралцагч', r.learner_email || '', titleOf(r.system_id), r.rating, r.comment || '', formatUbDateTime(r.updated_at || r.created_at)])]
+          .map(cols => cols.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'surgalt-ratings-' + ubDateStr(0) + '.csv'; a.click(); URL.revokeObjectURL(url);
+      };
+      draw();
+    }).catch(e => { host.innerHTML = '<div class="alert-err">' + esc(e.message || 'Үнэлгээ ачаалж чадсангүй') + '</div>'; });
   }
 
   function renderAdminSystems() {
@@ -1655,15 +2027,20 @@
       host.innerHTML = '<div class="empty-box"><h3>Хичээл бүртгэгдээгүй байна</h3><p>Эхний видео хичээлээ нэмж сургалтын сангаа бүрдүүлнэ үү.</p><button type="button" class="btn btn-primary" id="btnAddFirst">' + ICO.plus + ' Шинэ хичээл нэмэх</button></div>';
       const b = $('#btnAddFirst', host); if (b) b.onclick = () => openSystemModal(null); return;
     }
-    host.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Хичээл</th><th>Ангилал</th><th>Хугацаа</th><th>PDF</th><th>Төлөв</th><th style="text-align:right">Үйлдэл</th></tr></thead><tbody>' +
+    host.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Хичээл</th><th>Ангилал</th><th>Хугацаа</th><th>PDF</th><th>Дундаж үнэлгээ</th><th>Төлөв</th><th style="text-align:right">Үйлдэл</th></tr></thead><tbody>' +
       state.systems.map(s =>
         '<tr><td><div class="tbl-lesson-cell"><div class="tbl-thumb">' + renderThumbHtml(s, { mini: true }) + '</div><div><div style="font-weight:600;color:var(--ink)">' + esc(s.title) + '</div><div style="font-size:12px;color:var(--ink-3)">/' + esc(s.slug) + '</div></div></div></td>' +
         '<td><span class="badge badge-zinc">' + esc(s.category || 'Ерөнхий') + '</span></td>' +
         '<td class="tnum">' + esc(s.duration || '—') + '</td>' +
         '<td>' + (s.guide_pdf_url ? '<span class="badge badge-blue">PDF бий</span>' : '<span style="color:var(--ink-3)">—</span>') + '</td>' +
+        '<td data-avg-cell="' + esc(s.id) + '"><span style="color:var(--ink-3)">—</span></td>' +
         '<td>' + (s.is_active !== false ? '<span class="badge badge-green">Идэвхтэй</span>' : '<span class="badge badge-zinc">Нуусан</span>') + '</td>' +
         '<td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-secondary btn-sm" data-edit="' + esc(s.id) + '">Засах</button> <button type="button" class="btn btn-danger btn-sm" data-del="' + esc(s.id) + '">Устгах</button></td></tr>'
       ).join('') + '</tbody></table></div></div>';
+    loadAdminRatings(true).then(rows => {
+      if (!host.isConnected) return;
+      host.querySelectorAll('[data-avg-cell]').forEach(td => { td.innerHTML = adminLessonAvgHtml(td.dataset.avgCell, rows); });
+    }).catch(() => {});
     host.querySelectorAll('[data-edit]').forEach(btn => { btn.onclick = () => { const s = state.systems.find(x => x.id === btn.dataset.edit); if (s) openSystemModal(s); }; });
     host.querySelectorAll('[data-del]').forEach(btn => {
       btn.onclick = async () => {
