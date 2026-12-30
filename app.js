@@ -895,6 +895,337 @@
     }
   }
 
+  // ---- v20: liquid transition for the login / register switcher ----
+  let authLiquidObserver = null;
+  let authLiquidCurrent = null;
+
+  function authBezier(x1, y1, x2, y2) {
+    const calc = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+    return x => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 18; i++) {
+        const mid = (lo + hi) / 2;
+        if (calc(mid, x1, x2) < x) lo = mid; else hi = mid;
+      }
+      return calc((lo + hi) / 2, y1, y2);
+    };
+  }
+  const authLeadEase = authBezier(.25, .85, .35, 1);
+  const authTrailEase = authBezier(.34, 1.35, .64, 1);
+  const authSoftEase = authBezier(.22, .8, .3, 1);
+
+  function authIndicatorGeometry(seg, btn) {
+    const s = seg.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    const cs = getComputedStyle(seg);
+    const bl = parseFloat(cs.borderLeftWidth) || 0;
+    const br = parseFloat(cs.borderRightWidth) || 0;
+    const bt = parseFloat(cs.borderTopWidth) || 0;
+    return {
+      left: b.left - s.left - bl,
+      right: s.right - b.right - br,
+      top: b.top - s.top - bt,
+      height: b.height
+    };
+  }
+
+  function sanitizeAuthGhost(source) {
+    const clone = source.cloneNode(true);
+    clone.querySelectorAll('.auth-swap-ghost').forEach(el => el.remove());
+    const sourceInputs = Array.from(source.querySelectorAll('input')).filter(el => !el.closest('.auth-swap-ghost'));
+    const clonedInputs = Array.from(clone.querySelectorAll('input'));
+    sourceInputs.forEach((inp, i) => { if (clonedInputs[i]) clonedInputs[i].value = inp.value; });
+    [clone, ...clone.querySelectorAll('*')].forEach(el => {
+      ['id', 'for', 'name', 'autofocus'].forEach(attr => el.removeAttribute(attr));
+    });
+    return clone;
+  }
+
+  function captureAuthTabs() {
+    const card = mainEl.querySelector('.auth-card');
+    const stage = card && card.querySelector('.auth-form-stage');
+    const seg = stage && stage.querySelector('.seg-control');
+    const indicator = seg && seg.querySelector('.auth-seg-indicator');
+    const body = stage && stage.querySelector('.auth-swap-body');
+    const head = stage && stage.querySelector('.auth-box-head');
+    if (!card || !indicator || !body || !head) return null;
+    const active = seg.querySelector('.seg-btn.active');
+    const cs = getComputedStyle(indicator);
+    const focused = document.activeElement;
+
+    function snapshot(container) {
+      const base = container.getBoundingClientRect();
+      return Array.from(container.children).filter(el => !el.classList.contains('auth-swap-ghost')).map(el => {
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        return {
+          node: sanitizeAuthGhost(el),
+          left: r.left - base.left,
+          top: r.top - base.top,
+          width: r.width,
+          height: r.height,
+          opacity: parseFloat(st.opacity)
+        };
+      });
+    }
+
+    const previous = {
+      tab: active ? active.dataset.tab : '',
+      focusedTab: focused && seg.contains(focused) && focused.classList.contains('seg-btn'),
+      cardHeight: card.getBoundingClientRect().height,
+      headHeight: head.getBoundingClientRect().height,
+      bodyHeight: body.getBoundingClientRect().height,
+      geometry: {
+        left: parseFloat(cs.left),
+        right: parseFloat(cs.right),
+        top: parseFloat(cs.top),
+        height: parseFloat(cs.height)
+      },
+      colors: Array.from(seg.querySelectorAll('.seg-btn')).map(btn => getComputedStyle(btn).color),
+      headGhosts: snapshot(head),
+      bodyGhosts: snapshot(body)
+    };
+    const m = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+    previous.scaleY = m.d || 1;
+    return previous;
+  }
+
+  function setupAuthTabs(previous) {
+    if (authLiquidObserver) { authLiquidObserver.disconnect(); authLiquidObserver = null; }
+    if (authLiquidCurrent) {
+      authLiquidCurrent.animations.forEach(a => { try { a.cancel(); } catch (_) {} });
+      authLiquidCurrent = null;
+    }
+    const card = mainEl.querySelector('.auth-card');
+    const stage = card && card.querySelector('.auth-form-stage');
+    const seg = stage && stage.querySelector('.seg-control');
+    if (!seg) return;
+
+    const tabs = Array.from(seg.querySelectorAll('.seg-btn'));
+    const active = tabs.find(t => t.classList.contains('active')) || tabs[0];
+    const head = stage.querySelector('.auth-box-head');
+    const body = document.createElement('div');
+    body.className = 'auth-swap-body';
+    seg.after(body);
+    while (body.nextSibling) body.appendChild(body.nextSibling);
+
+    const indicator = document.createElement('span');
+    indicator.className = 'auth-seg-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    const ripple = document.createElement('span');
+    ripple.className = 'auth-seg-ripple';
+    indicator.appendChild(ripple);
+    seg.appendChild(indicator);
+    seg.classList.add('auth-liquid');
+
+    const changed = Boolean(previous && previous.tab && previous.tab !== active.dataset.tab);
+    if (changed) {
+      card.classList.add('auth-liquid-switch');
+      stage.classList.add('auth-liquid-switch');
+    }
+    if (previous && previous.focusedTab) active.focus({ preventScroll: true });
+
+    function setGeometry(g) {
+      indicator.style.left = g.left + 'px';
+      indicator.style.right = g.right + 'px';
+      indicator.style.top = g.top + 'px';
+      indicator.style.height = g.height + 'px';
+    }
+    let target = authIndicatorGeometry(seg, active);
+    setGeometry(target);
+    let lastWidth = seg.getBoundingClientRect().width;
+
+    const controller = { animations: [], ghosts: [], running: false };
+    authLiquidCurrent = controller;
+    controller.stop = () => {
+      controller.running = false;
+      controller.animations.forEach(a => { try { a.cancel(); } catch (_) {} });
+      controller.animations = [];
+      controller.ghosts.forEach(g => g.remove());
+      controller.ghosts = [];
+      card.classList.remove('auth-swapping');
+    };
+    controller.sync = () => {
+      if (!seg.isConnected) return;
+      target = authIndicatorGeometry(seg, active);
+      lastWidth = seg.getBoundingClientRect().width;
+      setGeometry(target);
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('keydown', e => {
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (index + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        if (tabs[next] !== active) tabs[next].click();
+        else tabs[next].focus({ preventScroll: true });
+      });
+    });
+
+    if (window.ResizeObserver) {
+      authLiquidObserver = new ResizeObserver(() => {
+        if (!seg.isConnected) return;
+        const width = seg.getBoundingClientRect().width;
+        if (Math.abs(width - lastWidth) < .5) {
+          if (!controller.running) controller.sync();
+          return;
+        }
+        if (controller.running) controller.stop();
+        controller.sync();
+      });
+      authLiquidObserver.observe(seg);
+    }
+
+    if (!changed || typeof indicator.animate !== 'function') return;
+
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const direction = active.dataset.tab === 'register' ? 1 : -1;
+    const duration = 560;
+    const run = (el, frames, options) => {
+      const a = el.animate(frames, options);
+      controller.animations.push(a);
+      return a;
+    };
+    controller.running = true;
+    card.classList.add('auth-swapping');
+
+    const newCardHeight = card.getBoundingClientRect().height;
+    const newHeadHeight = head.getBoundingClientRect().height;
+    const newBodyHeight = body.getBoundingClientRect().height;
+    const incomingHead = Array.from(head.children);
+    const incomingBody = Array.from(body.children);
+
+    function addGhost(container, items) {
+      const layer = document.createElement('div');
+      layer.className = 'auth-swap-ghost';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.inert = true;
+      items.forEach(item => {
+        const holder = document.createElement('div');
+        holder.className = 'auth-swap-ghost-item';
+        holder.style.left = item.left + 'px';
+        holder.style.top = item.top + 'px';
+        holder.style.width = item.width + 'px';
+        holder.style.height = item.height + 'px';
+        holder.style.opacity = String(item.opacity);
+        const node = item.node;
+        node.style.margin = '0';
+        node.style.transform = 'none';
+        node.style.opacity = '1';
+        node.style.animation = 'none';
+        holder.appendChild(node);
+        layer.appendChild(holder);
+      });
+      container.appendChild(layer);
+      controller.ghosts.push(layer);
+      return layer;
+    }
+
+    if (reduced) {
+      incomingHead.concat(incomingBody).forEach(el => run(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' }));
+    } else {
+      const from = previous.geometry;
+      const valid = [from.left, from.right, from.top, from.height].every(Number.isFinite);
+      const start = valid ? from : target;
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const frames = [];
+      const maxInset = seg.clientWidth;
+      for (let i = 0; i <= 56; i++) {
+        const p = i / 56;
+        const time = p * duration;
+        const lead = authLeadEase(time / 350);
+        const trail = authTrailEase((time - 105) / (duration - 105));
+        let leftP = direction > 0 ? trail : lead;
+        let rightP = direction > 0 ? lead : trail;
+        if (i === 56) { leftP = 1; rightP = 1; }
+        let left = lerp(start.left, target.left, leftP);
+        let right = lerp(start.right, target.right, rightP);
+        left = Math.max(1, Math.min(maxInset - 20, left));
+        right = Math.max(1, Math.min(maxInset - left - 16, right));
+
+        // Stretch thins the droplet; a gentle rebound follows as it settles.
+        let squash;
+        if (p < .68) squash = Math.sin(Math.PI * (p / .68)) * .14;
+        else squash = -Math.sin(Math.PI * ((p - .68) / .32)) * .035;
+        const scaleY = p === 0 ? previous.scaleY : (1 - squash) + (previous.scaleY - 1) * Math.max(0, 1 - p / .2);
+        frames.push({
+          offset: p,
+          left: left.toFixed(2) + 'px',
+          right: right.toFixed(2) + 'px',
+          top: target.top + 'px',
+          height: target.height + 'px',
+          transform: 'scaleY(' + (i === 56 ? 1 : scaleY).toFixed(4) + ')'
+        });
+      }
+      run(indicator, frames, { duration, easing: 'linear' });
+      run(ripple, [
+        { offset: 0, opacity: 0, transform: 'translate(-50%, -50%) scale(.15)' },
+        { offset: .48, opacity: 0, transform: 'translate(-50%, -50%) scale(.15)' },
+        { offset: .60, opacity: .65, transform: 'translate(-50%, -50%) scale(.4)' },
+        { offset: 1, opacity: 0, transform: 'translate(-50%, -50%) scale(1.5)' }
+      ], { duration, easing: 'ease-out' });
+
+      tabs.forEach((tab, i) => {
+        const endColor = getComputedStyle(tab).color;
+        if (previous.colors[i]) run(tab, [{ color: previous.colors[i] }, { color: endColor }], { duration: 380, easing: 'ease' });
+      });
+
+      const heightFrames = (a, b) => {
+        const out = [];
+        for (let i = 0; i <= 28; i++) {
+          const p = i / 28;
+          out.push({ offset: p, height: lerp(a, b, authSoftEase(p)).toFixed(2) + 'px' });
+        }
+        out[28].height = b + 'px';
+        return out;
+      };
+      run(card, heightFrames(previous.cardHeight, newCardHeight), { duration: 480, easing: 'linear' });
+      if (Math.abs(previous.headHeight - newHeadHeight) > .5) {
+        run(head, heightFrames(previous.headHeight, newHeadHeight), { duration: 480, easing: 'linear' });
+      }
+      run(body, heightFrames(previous.bodyHeight, newBodyHeight), { duration: 480, easing: 'linear' });
+
+      const headGhost = addGhost(head, previous.headGhosts);
+      const bodyGhost = addGhost(body, previous.bodyGhosts);
+      [headGhost, bodyGhost].forEach(g => {
+        const a = run(g, [
+          { opacity: 1, transform: 'translateX(0)' },
+          { opacity: 0, transform: 'translateX(' + (-direction * 12) + 'px)' }
+        ], { duration: 120, easing: 'ease-out', fill: 'forwards' });
+        a.onfinish = () => g.remove();
+      });
+      incomingHead.concat(incomingBody).forEach(el => {
+        run(el, [
+          { opacity: 0, transform: 'translateX(' + (direction * 16) + 'px)' },
+          { opacity: 1, transform: 'translateX(0)' }
+        ], { duration: 380, delay: 115, easing: 'cubic-bezier(.22,.8,.3,1)', fill: 'backwards' });
+      });
+    }
+
+    const own = controller.animations.slice();
+    Promise.all(own.map(a => a.finished)).then(() => {
+      if (authLiquidCurrent !== controller || !controller.running) return;
+      controller.stop();
+    }).catch(() => {});
+  }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (authLiquidCurrent && !authLiquidCurrent.running) authLiquidCurrent.sync();
+    });
+  }
+  window.addEventListener('resize', () => {
+    if (!authLiquidCurrent) return;
+    if (authLiquidCurrent.running) authLiquidCurrent.stop();
+    authLiquidCurrent.sync();
+  });
+
   function renderAuthGate() {
     const isCode = state.otpStep === 'code';
     const isLogin = state.gateTab === 'login' && !isCode;
@@ -956,6 +1287,7 @@
           '</button></form>';
     }
 
+    const previousAuthTabs = captureAuthTabs();
     mainEl.innerHTML =
       '<div class="auth-split">' + showcaseHtml +
         '<section class="auth-panel">' +
@@ -1037,6 +1369,7 @@
       const resendBtn = $('#btnResendOtp', mainEl);
       if (resendBtn) resendBtn.onclick = () => requestEmailOtp(true);
     }
+    setupAuthTabs(previousAuthTabs);
   }
 
   function renderThumbHtml(sys, opts = {}) {

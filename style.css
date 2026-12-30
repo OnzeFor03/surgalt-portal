@@ -2223,3 +2223,77 @@ select option { background: var(--surface); color: var(--ink); }
   .auth-footer-row { gap: 8px; font-size: 12px; }
   .auth-footer-emblem { width: 18px; height: 18px; flex-basis: 18px; }
 }
+
+/* v20 — liquid login / register tab transition */
+.auth-card .seg-control.auth-liquid {
+  position: relative;
+  isolation: isolate;
+}
+.auth-card .seg-control.auth-liquid > .seg-btn {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  transition: color 280ms ease;
+}
+.auth-card .seg-control.auth-liquid > .seg-btn.active,
+:root[data-theme="dark"] .auth-card .seg-control.auth-liquid > .seg-btn.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.auth-seg-indicator {
+  position: absolute;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transform-origin: center;
+}
+:root[data-theme="dark"] .auth-seg-indicator {
+  background: #2A3024;
+  border-color: var(--border-strong);
+}
+.auth-seg-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 180%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(143, 155, 105, .20) 0%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-theme="dark"] .auth-seg-ripple {
+  background: radial-gradient(ellipse, rgba(222, 184, 98, .20) 0%, transparent 70%);
+}
+.auth-card.auth-liquid-switch,
+.auth-form-stage.auth-liquid-switch { animation: none; }
+.auth-card.auth-swapping { overflow: hidden; }
+.auth-card.auth-swapping .auth-box-head,
+.auth-card.auth-swapping .auth-swap-body {
+  position: relative;
+  clip-path: inset(-4px -16px 0 -16px);
+}
+.auth-swap-ghost {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+.auth-swap-ghost-item {
+  position: absolute;
+  pointer-events: none;
+}
+.auth-swap-ghost-item > * { width: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-seg-indicator { transform: none !important; }
+  .auth-seg-ripple { display: none; }
+  .auth-card.auth-swapping .auth-box-head,
+  .auth-card.auth-swapping .auth-swap-body { clip-path: none; }
+}
