@@ -2297,3 +2297,591 @@ select option { background: var(--surface); color: var(--ink); }
   .auth-card.auth-swapping .auth-box-head,
   .auth-card.auth-swapping .auth-swap-body { clip-path: none; }
 }
+
+/* ======================================================================
+   v21 — Site-wide Motion & Micro-interaction System
+   Olive & Cream + Navy & Gold · 60fps transform/opacity only
+   ====================================================================== */
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-liquid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-xs: 180ms;
+  --dur-sm: 320ms;
+  --dur-liquid: 560ms;
+}
+
+/* ---- View Transitions (Route Crossfade + Shared Element + Circular Theme Reveal) ---- */
+::view-transition-old(root) {
+  animation: vtFadeOut 220ms var(--ease-out) both;
+}
+::view-transition-new(root) {
+  animation: vtFadeIn 320ms var(--ease-out) both;
+}
+@keyframes vtFadeOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.992); }
+}
+@keyframes vtFadeIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+::view-transition-group(lesson-hero) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-liquid);
+}
+::view-transition-old(lesson-hero),
+::view-transition-new(lesson-hero) {
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+/* Circular reveal overrides default root fade during theme toggle */
+:root.vt-theme-reveal::view-transition-old(root),
+:root.vt-theme-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root.vt-theme-reveal::view-transition-old(root) { z-index: 1; }
+:root.vt-theme-reveal::view-transition-new(root) { z-index: 9999; }
+
+/* CSS fallback page transition */
+.page-wrap.page-enter {
+  animation: pageEnter 320ms var(--ease-out) both;
+}
+@keyframes pageEnter {
+  from { opacity: 0; transform: translateY(10px) scale(0.994); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---- Sticky Topbar Scroll Compaction ---- */
+.topbar {
+  transition: background-color var(--dur-sm) var(--ease-out),
+              box-shadow var(--dur-sm) var(--ease-out),
+              backdrop-filter var(--dur-sm) var(--ease-out),
+              border-color var(--dur-sm) var(--ease-out);
+}
+.topbar-inner {
+  transition: height var(--dur-sm) var(--ease-out);
+}
+.topbar.is-scrolled {
+  background: rgba(246, 242, 232, 0.90);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow: 0 6px 24px rgba(24, 34, 24, 0.07), 0 1px 0 rgba(75, 89, 54, 0.08);
+}
+:root[data-theme="dark"] .topbar.is-scrolled {
+  background: rgba(17, 20, 15, 0.88);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38), 0 1px 0 rgba(216, 178, 92, 0.08);
+}
+.topbar.is-scrolled .topbar-inner {
+  height: 50px;
+}
+
+/* ---- Global Button Press, Ripple & Focus Rings ---- */
+.btn, .cat-pill, .speed-pill, .detail-tab, .sidebar-tab, .theme-toggle {
+  position: relative;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn {
+  transition: transform var(--dur-xs) var(--ease-spring),
+              background-color var(--dur-xs) ease,
+              border-color var(--dur-xs) ease,
+              box-shadow var(--dur-xs) ease,
+              color var(--dur-xs) ease;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn.is-feedback {
+  animation: btnMicroPop 420ms var(--ease-spring);
+}
+@keyframes btnMicroPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.95); }
+  75% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+.btn-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: currentColor;
+  opacity: 0.22;
+  transform: translate(-50%, -50%) scale(0);
+  animation: btnRippleOut 520ms var(--ease-out) forwards;
+  z-index: 0;
+}
+@keyframes btnRippleOut {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0.24; }
+  100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+}
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  transition: outline-offset var(--dur-xs) var(--ease-out), box-shadow var(--dur-xs) var(--ease-out);
+}
+
+/* Theme toggle sun/moon micro-spring */
+.theme-toggle:active { transform: scale(0.92); }
+.theme-toggle .theme-ico {
+  transition: transform 420ms var(--ease-spring), opacity 260ms ease, color 260ms ease;
+}
+
+/* ---- Reusable Liquid Sliding Pill / Underline System ---- */
+.has-liquid {
+  position: relative;
+  isolation: isolate;
+}
+.has-liquid > .liquid-item {
+  position: relative;
+  z-index: 1;
+  transition: color 260ms ease;
+}
+.has-liquid.liquid-pill-mode > .liquid-item.active,
+:root[data-theme="dark"] .has-liquid.liquid-pill-mode > .liquid-item.active {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.has-liquid.liquid-underline-mode > .liquid-item::after {
+  opacity: 0 !important;
+  transform: scaleX(0) !important;
+}
+
+.liquid-indicator {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform-origin: center;
+  will-change: transform, left, top, width, height;
+}
+.liquid-indicator.variant-accent {
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 3px 10px rgba(75, 89, 54, 0.22);
+}
+:root[data-theme="dark"] .liquid-indicator.variant-accent {
+  background: var(--accent);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+}
+.liquid-indicator.variant-speed {
+  border-radius: 8px;
+  background: var(--accent);
+  box-shadow: 0 2px 8px rgba(75, 89, 54, 0.22);
+}
+.liquid-indicator.variant-surface {
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+}
+:root[data-theme="dark"] .liquid-indicator.variant-surface {
+  background: #2A3024;
+  border-color: var(--border-strong);
+}
+.liquid-indicator.variant-underline {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  box-shadow: 0 1px 6px rgba(75, 89, 54, 0.25);
+}
+:root[data-theme="dark"] .liquid-indicator.variant-underline {
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  box-shadow: 0 1px 8px rgba(216, 178, 92, 0.25);
+}
+
+.liquid-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 180%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 255, 255, 0.26) 0%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+.liquid-indicator.variant-surface .liquid-ripple {
+  background: radial-gradient(ellipse, rgba(143, 155, 105, 0.22) 0%, transparent 70%);
+}
+:root[data-theme="dark"] .liquid-indicator.variant-surface .liquid-ripple {
+  background: radial-gradient(ellipse, rgba(222, 184, 98, 0.22) 0%, transparent 70%);
+}
+
+/* Keep sidebar-tabs and admin-tabs styled cleanly as pill tracks when liquid is active */
+.sidebar-tabs.has-liquid {
+  padding: 4px;
+  gap: 4px;
+}
+.sidebar-tabs.has-liquid > .sidebar-tab {
+  border-radius: 9px;
+}
+.sidebar-tabs.has-liquid > .sidebar-tab::after {
+  display: none;
+}
+.admin-tabs.has-liquid {
+  position: sticky;
+  top: 64px;
+  z-index: 15;
+  gap: 4px;
+  padding: 4px;
+  border-bottom: none;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  width: fit-content;
+  max-width: 100%;
+}
+.admin-tabs.has-liquid > .detail-tab {
+  padding: 8px 14px;
+  border-radius: 9px;
+}
+.admin-tabs.has-liquid > .detail-tab::after {
+  display: none;
+}
+.cat-tabs.has-liquid > .cat-pill.active,
+.toolbar-group.has-liquid > .cat-pill.active {
+  color: #fff;
+}
+:root[data-theme="dark"] .cat-tabs.has-liquid > .cat-pill.active,
+:root[data-theme="dark"] .toolbar-group.has-liquid > .cat-pill.active {
+  color: #11140F;
+}
+.speed-group.has-liquid > .speed-pill.active {
+  color: #fff;
+}
+:root[data-theme="dark"] .speed-group.has-liquid > .speed-pill.active {
+  color: #11140F;
+}
+
+/* ---- Catalog Bento Stagger, 3D Tilt & Glow, Empty Float ---- */
+.overview-band > * {
+  animation: overviewRise 460ms var(--ease-out) both;
+}
+.overview-band > :nth-child(1) { animation-delay: 0ms; }
+.overview-band > :nth-child(2) { animation-delay: 75ms; }
+.overview-band > :nth-child(3) { animation-delay: 150ms; }
+@keyframes overviewRise {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.progress-ring-fill {
+  transition: stroke-dashoffset 820ms var(--ease-out);
+}
+.overview-stats-bar > span {
+  transition: width 780ms var(--ease-out);
+}
+
+/* Lesson cards: entrance + 3D tilt & pointer glow (pointer: fine only) */
+.lesson-card {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  animation: cardRise 420ms var(--ease-out) var(--stagger, 0ms) both;
+  transition: transform 280ms var(--ease-out),
+              box-shadow 280ms var(--ease-out),
+              border-color 240ms ease;
+}
+.lesson-card.flip-ready {
+  animation: none;
+}
+.lesson-card.card-entering {
+  animation: cardPopIn 340ms var(--ease-spring) var(--stagger, 0ms) both;
+}
+@keyframes cardRise {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cardPopIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lesson-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), rgba(75, 89, 54, 0.11), transparent 62%);
+    transition: opacity 260ms ease;
+    z-index: 2;
+  }
+  :root[data-theme="dark"] .lesson-card::before {
+    background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), rgba(216, 178, 92, 0.12), transparent 62%);
+  }
+  .lesson-card:hover::before {
+    opacity: 1;
+  }
+  .lesson-card.is-tilting {
+    transition: transform 90ms linear, box-shadow 260ms var(--ease-out), border-color 240ms ease;
+    transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-4px) scale(1.008);
+  }
+  .lesson-card:hover .lesson-thumb > img,
+  .lesson-card:hover .lesson-thumb .thumb-svg-wrap {
+    transform: scale(1.045) translate3d(var(--px, 0px), var(--py, 0px), 0);
+    transition: transform 380ms var(--ease-out);
+  }
+  .lesson-card:hover .thumb-play-dot {
+    animation: playDotPulse 1.4s var(--ease-out) infinite;
+  }
+}
+@keyframes playDotPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(75, 89, 54, 0.35); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(75, 89, 54, 0); }
+}
+
+.empty-box svg {
+  animation: emptyFloat 4.2s ease-in-out infinite;
+}
+@keyframes emptyFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+/* ---- Lesson Workspace: Direction-aware Panes, Checklist Sparkle, Notes, Stars ---- */
+.detail-pane.pane-slide-right,
+.side-pane.pane-slide-right,
+.admin-pane-wrap.pane-slide-right {
+  animation: paneSlideRight 300ms var(--ease-out) both;
+}
+.detail-pane.pane-slide-left,
+.side-pane.pane-slide-left,
+.admin-pane-wrap.pane-slide-left {
+  animation: paneSlideLeft 300ms var(--ease-out) both;
+}
+@keyframes paneSlideRight {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes paneSlideLeft {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Checklist check bounce + progress bar glide */
+.step-row {
+  transition: transform var(--dur-xs) var(--ease-out), background-color var(--dur-xs) ease, border-color var(--dur-xs) ease;
+}
+.step-row:active { transform: scale(0.99); }
+.step-row.is-checked .step-check {
+  animation: stepCheckPop 360ms var(--ease-spring);
+}
+.step-row.is-checked .step-check svg path,
+.step-row.is-checked .step-check svg polyline {
+  stroke-dasharray: 24;
+  animation: checkDraw 320ms var(--ease-out) both;
+}
+@keyframes stepCheckPop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.steps-prog-fill {
+  transition: width 460ms var(--ease-out);
+}
+
+/* Sparkle / confetti particles (checklist complete + rating submit) */
+.sparkle-layer {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1200;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+.sparkle-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  will-change: transform, opacity;
+  animation: sparkleBurst var(--sp-dur, 680ms) var(--ease-out) forwards;
+}
+.sparkle-dot.is-star {
+  border-radius: 2px;
+}
+@keyframes sparkleBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.3) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(calc(var(--dx) * 0.45), calc(var(--dy) * 0.45), 0) scale(1.15) rotate(calc(var(--rot) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx), calc(var(--dy) + 18px), 0) scale(0.2) rotate(var(--rot));
+  }
+}
+
+/* Notes slide-in & collapse-out */
+.note-row {
+  transition: transform 240ms var(--ease-out), opacity 220ms ease, background-color 220ms ease, border-color 220ms ease;
+}
+.note-row.is-new {
+  animation: noteSlideIn 340ms var(--ease-spring) both;
+}
+@keyframes noteSlideIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.note-row.is-leaving {
+  opacity: 0 !important;
+  transform: translateX(22px) scale(0.94) !important;
+  pointer-events: none;
+}
+
+/* 5-star wave + bounce */
+.rate-star, .prompt-star {
+  transition: transform 220ms var(--ease-spring);
+}
+.rate-star.wave svg, .prompt-star.wave svg {
+  animation: starWave 380ms var(--ease-spring) calc(var(--star-i, 0) * 34ms) both;
+}
+@keyframes starWave {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.26) rotate(-6deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* End-of-lesson rating bar spring slide-up */
+.rating-prompt {
+  animation: promptSpringUp 460ms var(--ease-spring) both;
+}
+@keyframes promptSpringUp {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---- Admin: KPI Stagger, Table Rows, Dist Bars, Modal Spring, Toast Spring ---- */
+.kpi-card {
+  animation: kpiRise 420ms var(--ease-out) var(--stagger, 0ms) both;
+  transition: transform 240ms var(--ease-out), box-shadow 240ms var(--ease-out), border-color 220ms ease;
+}
+.kpi-card:hover {
+  transform: translateY(-2px);
+}
+@keyframes kpiRise {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.data-table tbody tr {
+  animation: rowFadeIn 280ms var(--ease-out) calc(min(var(--row-i, 0), 12) * 24ms) both;
+  transition: background-color 180ms ease;
+}
+@keyframes rowFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Rating distribution bars: GPU scaleX grow from 0 */
+.dist-fill {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 640ms var(--ease-out) calc(var(--bar-i, 0) * 55ms);
+}
+.dist-fill.is-grown {
+  transform: scaleX(1);
+}
+
+/* Modal open + reverse close */
+.modal-root {
+  animation: modalBgIn 220ms var(--ease-out) both;
+}
+.modal-card {
+  animation: modalSpringIn 360ms var(--ease-spring) both;
+}
+@keyframes modalSpringIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.modal-root.is-closing {
+  animation: modalBgOut 190ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+.modal-root.is-closing .modal-card {
+  animation: modalSpringOut 190ms var(--ease-out) forwards;
+}
+@keyframes modalBgOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes modalSpringOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(10px) scale(0.95); }
+}
+
+/* Toast spring in & out */
+.toast {
+  animation: toastSpringIn 380ms var(--ease-spring) both;
+}
+@keyframes toastSpringIn {
+  from { opacity: 0; transform: translateX(24px) scale(0.94); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.toast.leaving {
+  animation: toastSpringOut 220ms var(--ease-out) forwards;
+}
+@keyframes toastSpringOut {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(24px) scale(0.95); }
+}
+
+/* Scroll-reveal utility for below-the-fold sections */
+.scroll-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out);
+}
+.scroll-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ---- Reduced Motion Accessibility (v21) ---- */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  ::view-transition-group(lesson-hero),
+  ::view-transition-old(lesson-hero),
+  ::view-transition-new(lesson-hero) {
+    animation: none !important;
+  }
+  .page-wrap.page-enter,
+  .overview-band > *,
+  .lesson-card,
+  .lesson-card.card-entering,
+  .empty-box svg,
+  .detail-pane.pane-slide-right,
+  .detail-pane.pane-slide-left,
+  .side-pane.pane-slide-right,
+  .side-pane.pane-slide-left,
+  .admin-pane-wrap.pane-slide-right,
+  .admin-pane-wrap.pane-slide-left,
+  .step-row.is-checked .step-check,
+  .note-row.is-new,
+  .rate-star.wave svg,
+  .prompt-star.wave svg,
+  .rating-prompt,
+  .kpi-card,
+  .data-table tbody tr,
+  .modal-root,
+  .modal-card,
+  .toast,
+  .btn.is-feedback {
+    animation: none !important;
+  }
+  .liquid-indicator { transition: none !important; }
+  .liquid-ripple, .btn-ripple, .sparkle-layer { display: none !important; }
+  .dist-fill { transform: scaleX(1) !important; transition: none !important; }
+  .scroll-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .lesson-card.is-tilting { transform: none !important; }
+  .lesson-card::before { display: none !important; }
+}

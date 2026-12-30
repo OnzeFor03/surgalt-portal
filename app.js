@@ -413,8 +413,287 @@
     toastHost.appendChild(el);
     setTimeout(() => {
       el.classList.add('leaving');
-      setTimeout(() => el.remove(), 200);
+      setTimeout(() => el.remove(), 240);
     }, 3500);
+  }
+
+  // ====== v21 — Shared Site-wide Motion Engine ======
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function isFinePointer() {
+    return Boolean(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  }
+
+  function animateCountUp(el, target, opts = {}) {
+    if (!el) return;
+    const end = Number(target) || 0;
+    const decimals = opts.decimals || 0;
+    const prefix = opts.prefix || '';
+    const suffix = opts.suffix || '';
+    const format = opts.format || (v => decimals > 0 ? v.toFixed(decimals) : String(Math.round(v)));
+    if (prefersReducedMotion() || end === 0) {
+      el.textContent = prefix + format(end) + suffix;
+      return;
+    }
+    const dur = opts.duration || 620;
+    const t0 = performance.now();
+    const tick = now => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
+      el.textContent = prefix + format(end * eased) + suffix;
+      if (p < 1) requestAnimationFrame(tick);
+      else el.textContent = prefix + format(end) + suffix;
+    };
+    el.textContent = prefix + format(0) + suffix;
+    requestAnimationFrame(tick);
+  }
+
+  function spawnSparkleBurst(anchorEl, opts = {}) {
+    if (!anchorEl || prefersReducedMotion()) return;
+    const r = anchorEl.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const layer = document.createElement('div');
+    layer.className = 'sparkle-layer';
+    layer.style.left = cx + 'px';
+    layer.style.top = cy + 'px';
+    const colors = opts.palette === 'gold'
+      ? ['#C68A2B', '#E3AE52', '#F5D080', '#D99B26']
+      : ['#4B5936', '#C68A2B', '#253D5B', '#8FA36F', '#E3AE52'];
+    const count = opts.count || 16;
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'sparkle-dot' + (i % 3 === 0 ? ' is-star' : '');
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const dist = (opts.spread || 46) * (0.55 + Math.random() * 0.65);
+      const size = 4 + Math.random() * 4;
+      dot.style.width = size + 'px';
+      dot.style.height = size + 'px';
+      dot.style.background = colors[i % colors.length];
+      dot.style.setProperty('--dx', (Math.cos(angle) * dist).toFixed(1) + 'px');
+      dot.style.setProperty('--dy', (Math.sin(angle) * dist - 14).toFixed(1) + 'px');
+      dot.style.setProperty('--rot', ((Math.random() - 0.5) * 260).toFixed(0) + 'deg');
+      dot.style.setProperty('--sp-dur', (540 + Math.random() * 240).toFixed(0) + 'ms');
+      layer.appendChild(dot);
+    }
+    document.body.appendChild(layer);
+    setTimeout(() => layer.remove(), 860);
+  }
+
+  function pulseButtonFeedback(btn) {
+    if (!btn || prefersReducedMotion()) return;
+    btn.classList.remove('is-feedback');
+    void btn.offsetWidth;
+    btn.classList.add('is-feedback');
+    setTimeout(() => btn.classList.remove('is-feedback'), 460);
+  }
+
+  function initLiquidIndicator(container, itemSelector, opts = {}) {
+    if (!container) return null;
+    const mode = opts.mode || 'pill';
+    const variant = opts.variant || 'accent';
+    const items = Array.from(container.querySelectorAll(itemSelector));
+    if (!items.length) return null;
+    container.classList.add('has-liquid', mode === 'underline' ? 'liquid-underline-mode' : 'liquid-pill-mode');
+    items.forEach(it => it.classList.add('liquid-item'));
+
+    let ind = container.querySelector(':scope > .liquid-indicator');
+    if (!ind) {
+      ind = document.createElement('span');
+      ind.className = 'liquid-indicator variant-' + variant;
+      ind.setAttribute('aria-hidden', 'true');
+      const rip = document.createElement('span');
+      rip.className = 'liquid-ripple';
+      ind.appendChild(rip);
+      container.insertBefore(ind, container.firstChild);
+    }
+    const ripple = ind.querySelector('.liquid-ripple');
+    let curGeom = null;
+    let rafId = 0;
+
+    const measure = el => {
+      if (!el) return null;
+      const cr = container.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      const left = er.left - cr.left + container.scrollLeft;
+      const top = er.top - cr.top + container.scrollTop;
+      if (mode === 'underline') {
+        const h = opts.underlineHeight || 2.5;
+        return { x: left + 6, y: top + er.height - h, w: Math.max(12, er.width - 12), h };
+      }
+      return { x: left, y: top, w: er.width, h: er.height };
+    };
+
+    const applyGeom = (g, sx = 1, sy = 1) => {
+      ind.style.left = g.x.toFixed(1) + 'px';
+      ind.style.top = g.y.toFixed(1) + 'px';
+      ind.style.width = g.w.toFixed(1) + 'px';
+      ind.style.height = g.h.toFixed(1) + 'px';
+      ind.style.transform = (sx === 1 && sy === 1) ? '' : ('scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')');
+    };
+
+    const moveTo = (targetEl, animate = true) => {
+      const next = measure(targetEl);
+      if (!next || next.w <= 0) return;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (!animate || !curGeom || prefersReducedMotion() || (Math.abs(next.x - curGeom.x) < 1 && Math.abs(next.w - curGeom.w) < 1)) {
+        curGeom = next;
+        applyGeom(next, 1, 1);
+        return;
+      }
+      const from = { ...curGeom };
+      const t0 = performance.now();
+      const dur = mode === 'underline' ? 480 : 540;
+      const easeSpring = authBezier(0.22, 1.18, 0.36, 1);
+      const easeOut = authBezier(0.16, 1, 0.3, 1);
+      if (ripple) {
+        ripple.style.transition = 'none';
+        ripple.style.opacity = '0.9';
+        ripple.style.transform = 'translate(-50%,-50%) scale(0.35)';
+      }
+      const step = now => {
+        if (!ind.isConnected) return;
+        const p = Math.min(1, (now - t0) / dur);
+        const k = easeSpring(p);
+        const kw = easeOut(p);
+        const x = from.x + (next.x - from.x) * k;
+        const y = from.y + (next.y - from.y) * k;
+        const w = from.w + (next.w - from.w) * kw;
+        const h = from.h + (next.h - from.h) * kw;
+        const stretch = Math.sin(p * Math.PI);
+        const sx = 1 + stretch * (mode === 'underline' ? 0.22 : 0.14);
+        const sy = 1 - stretch * (mode === 'underline' ? -0.18 : 0.08);
+        curGeom = { x, y, w, h };
+        applyGeom(curGeom, p < 1 ? sx : 1, p < 1 ? sy : 1);
+        if (ripple) {
+          ripple.style.opacity = String(Math.max(0, 0.85 * (1 - p)));
+          ripple.style.transform = 'translate(-50%,-50%) scale(' + (0.35 + p * 1.15).toFixed(3) + ')';
+        }
+        if (p < 1) rafId = requestAnimationFrame(step);
+        else { curGeom = next; applyGeom(next, 1, 1); rafId = 0; }
+      };
+      rafId = requestAnimationFrame(step);
+    };
+
+    const active = container.querySelector(itemSelector + '.active') || items[0];
+    requestAnimationFrame(() => moveTo(active, false));
+    const onResize = () => {
+      if (!container.isConnected) return;
+      const cur = container.querySelector(itemSelector + '.active') || items[0];
+      moveTo(cur, false);
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    state.cleanups.push(() => {
+      window.removeEventListener('resize', onResize);
+      if (rafId) cancelAnimationFrame(rafId);
+    });
+    container._liquidMoveTo = moveTo;
+    return { moveTo };
+  }
+
+  function bindCardTilt(root) {
+    if (!root || !isFinePointer() || prefersReducedMotion()) return;
+    root.querySelectorAll('.lesson-card').forEach(card => {
+      if (card._tiltBound) return;
+      card._tiltBound = true;
+      let rect = null;
+      let raf = 0;
+      let lx = 0, ly = 0;
+      card.addEventListener('pointerenter', () => { rect = card.getBoundingClientRect(); card.classList.add('is-tilting'); }, { passive: true });
+      card.addEventListener('pointermove', e => {
+        if (!rect) rect = card.getBoundingClientRect();
+        lx = e.clientX - rect.left;
+        ly = e.clientY - rect.top;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          if (!rect || !rect.width || !rect.height) return;
+          const nx = (lx / rect.width) - 0.5;
+          const ny = (ly / rect.height) - 0.5;
+          card.style.setProperty('--mx', lx.toFixed(0) + 'px');
+          card.style.setProperty('--my', ly.toFixed(0) + 'px');
+          card.style.setProperty('--tilt-x', (-ny * 5.5).toFixed(2) + 'deg');
+          card.style.setProperty('--tilt-y', (nx * 6.5).toFixed(2) + 'deg');
+          card.style.setProperty('--px', (-nx * 6).toFixed(1) + 'px');
+          card.style.setProperty('--py', (-ny * 5).toFixed(1) + 'px');
+        });
+      }, { passive: true });
+      card.addEventListener('pointerleave', () => {
+        rect = null;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        card.classList.remove('is-tilting');
+        card.style.removeProperty('--tilt-x');
+        card.style.removeProperty('--tilt-y');
+        card.style.removeProperty('--px');
+        card.style.removeProperty('--py');
+      }, { passive: true });
+    });
+  }
+
+  function initScrollReveal(root) {
+    if (!root) return;
+    const els = Array.from(root.querySelectorAll('.scroll-reveal'));
+    if (!els.length) return;
+    if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
+      els.forEach(el => el.classList.add('is-revealed'));
+      return;
+    }
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          en.target.classList.add('is-revealed');
+          io.unobserve(en.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    els.forEach(el => io.observe(el));
+    state.cleanups.push(() => io.disconnect());
+  }
+
+  function staggerTableRows(container) {
+    if (!container) return;
+    container.querySelectorAll('.data-table tbody tr').forEach((tr, i) => {
+      tr.style.setProperty('--row-i', String(i));
+    });
+  }
+
+  function animateDistBars(container) {
+    if (!container) return;
+    const bars = Array.from(container.querySelectorAll('.dist-fill'));
+    bars.forEach((b, i) => b.style.setProperty('--bar-i', String(i % 5)));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      bars.forEach(b => { if (b.isConnected) b.classList.add('is-grown'); });
+    }));
+  }
+
+  function triggerPaneSlide(pane, dir) {
+    if (!pane || prefersReducedMotion()) return;
+    pane.classList.remove('pane-slide-right', 'pane-slide-left');
+    void pane.offsetWidth;
+    pane.classList.add(dir >= 0 ? 'pane-slide-right' : 'pane-slide-left');
+  }
+
+  function runRouteTransition(doSwap) {
+    const canVt = typeof document.startViewTransition === 'function' && !prefersReducedMotion() && !document.documentElement.classList.contains('vt-theme-reveal');
+    if (canVt && state.hasRenderedOnce) {
+      const vt = document.startViewTransition(() => { doSwap(); });
+      vt.finished.finally(() => {
+        document.querySelectorAll('[data-vt-hero]').forEach(el => {
+          el.style.viewTransitionName = '';
+          el.removeAttribute('data-vt-hero');
+        });
+        state.transitionSlug = null;
+      });
+      return;
+    }
+    doSwap();
+    state.transitionSlug = null;
+    const wrap = $('.page-wrap', mainEl);
+    if (wrap && state.hasRenderedOnce && !prefersReducedMotion()) {
+      wrap.classList.add('page-enter');
+    }
   }
 
   function setBtnBusy(btn, busy, loadingText) {
@@ -788,16 +1067,17 @@
     const route = parseRoute();
     if (route.view === 'admin') {
       updateHeader(route);
-      if (!state.isAdmin) { renderAdminGate(); return; }
+      if (!state.isAdmin) { runRouteTransition(() => renderAdminGate()); state.hasRenderedOnce = true; return; }
       if (!state.loadedData) {
         renderSkeletonCatalog();
         try { await loadPortalData(true); } catch (e) { renderError(e.message); return; }
         if (myVer !== state.routeVersion) return;
       }
-      renderAdmin();
+      runRouteTransition(() => renderAdmin());
+      state.hasRenderedOnce = true;
       return;
     }
-    if (!hasPortalAccess()) { updateHeader(route); renderAuthGate(); return; }
+    if (!hasPortalAccess()) { updateHeader(route); runRouteTransition(() => renderAuthGate()); state.hasRenderedOnce = true; return; }
     updateHeader(route);
     if (!state.loadedData) {
       renderSkeletonCatalog();
@@ -805,12 +1085,15 @@
       if (myVer !== state.routeVersion) return;
       updateHeader(route);
     }
-    if (route.view === 'lesson') renderLessonWorkspace(route.slug);
-    else {
+    if (route.view === 'lesson') {
+      runRouteTransition(() => renderLessonWorkspace(route.slug));
+      state.hasRenderedOnce = true;
+    } else {
       if (route.params.has('q')) state.search = route.params.get('q') || '';
       if (route.params.has('cat')) state.category = route.params.get('cat') || 'Бүгд';
       if (route.params.has('sort')) state.sort = route.params.get('sort') || 'order';
-      renderCatalog();
+      runRouteTransition(() => renderCatalog());
+      state.hasRenderedOnce = true;
     }
   }
 
@@ -1500,11 +1783,11 @@
               '<circle class="progress-ring-track" cx="28" cy="28" r="' + ringR + '"/>' +
               '<circle class="progress-ring-fill' + (allDone ? ' done' : '') + '" id="catalogProgressRing" cx="28" cy="28" r="' + ringR + '" stroke-dasharray="' + ringC + '" stroke-dashoffset="' + ringC + '" data-target-offset="' + ringTarget + '"/>' +
             '</svg>' +
-            '<span class="progress-ring-val tnum">' + overallPct + '%</span>' +
+            '<span class="progress-ring-val tnum" id="catalogPctVal">' + overallPct + '%</span>' +
           '</div>' +
           '<div class="overview-progress-text">' +
             '<div class="overview-label">Сургалтын явц</div>' +
-            '<div class="overview-headline tnum">' + doneCount + ' / ' + totalCount + ' хичээл дууссан</div>' +
+            '<div class="overview-headline tnum"><span id="catalogDoneVal">' + doneCount + '</span> / ' + totalCount + ' хичээл дууссан</div>' +
             '<div class="overview-sub tnum">Нийт ' + formatShortMinutesMs(totalSpentMs) + ' үзсэн</div>' +
           '</div>' +
         '</div>' +
@@ -1512,22 +1795,42 @@
         '<div class="overview-stats' + (allDone ? ' is-complete' : '') + '">' +
           '<div class="overview-stats-top"><span class="overview-label">Дууссан хичээл</span>' +
             '<span class="overview-stats-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span></div>' +
-          '<div class="overview-stats-val tnum">' + doneCount + '<span class="overview-stats-den"> / ' + totalCount + '</span></div>' +
-          '<div class="overview-stats-bar" aria-hidden="true"><span style="width:' + overallPct + '%"></span></div>' +
+          '<div class="overview-stats-val tnum"><span id="catalogStatsDoneVal">' + doneCount + '</span><span class="overview-stats-den"> / ' + totalCount + '</span></div>' +
+          '<div class="overview-stats-bar" aria-hidden="true"><span id="catalogStatsBarFill" style="width:0%"></span></div>' +
           '<div class="overview-sub tnum">' + (totalCount === 0 ? 'Хичээл хүлээгдэж байна' : (allDone ? 'Бүх хичээл дууссан' : ('Үлдсэн ' + Math.max(0, totalCount - doneCount) + ' хичээл · ' + formatShortMinutesMs(totalSpentMs)))) + '</div>' +
         '</div>' +
       '</section>';
 
-    const gridHtml = filtered.length
-      ? '<div class="lesson-grid">' + filtered.map((s, idx) => {
+    const getFilteredSystems = () => {
+      const q2 = state.search.trim().toLowerCase();
+      let list = activeSystems.filter(s => {
+        if (state.category !== 'Бүгд' && (s.category || 'Ерөнхий').trim() !== state.category) return false;
+        if (!q2) return true;
+        const hay = [s.title, s.category, s.description, ...(Array.isArray(s.steps) ? s.steps : [])].join(' ').toLowerCase();
+        return hay.includes(q2);
+      });
+      if (state.sort === 'unfinished') {
+        list = [...list].sort((a, b) => {
+          const da = isLessonCompleted(state.activityMap[a.id]) ? 1 : 0;
+          const db = isLessonCompleted(state.activityMap[b.id]) ? 1 : 0;
+          return da !== db ? (da - db) : ((a.sort_order ?? 0) - (b.sort_order ?? 0));
+        });
+      } else if (state.sort === 'newest') {
+        list = [...list].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
+      }
+      return list;
+    };
+
+    const buildGridHtml = (list, isFlip = false) => list.length
+      ? '<div class="lesson-grid">' + list.map((s, idx) => {
           const act = state.activityMap[s.id];
           const done = isLessonCompleted(act);
           const pct = getLessonPct(s.id, act);
           const statusCls = done ? 'done' : (pct > 0 ? 'prog' : '');
           const statusTxt = done ? 'Дууссан' : (pct > 0 ? (pct + '% үзсэн') : 'Шинэ');
           const hasPdf = Boolean(s.guide_pdf_url);
-          const staggerMs = Math.min(idx * 35, 240);
-          return '<article class="lesson-card" style="--stagger:' + staggerMs + 'ms" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
+          const staggerMs = Math.min(idx * 42, 260);
+          return '<article class="lesson-card' + (isFlip ? ' flip-ready' : '') + '" style="--stagger:' + staggerMs + 'ms" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
             '<div class="lesson-thumb">' + renderThumbHtml(s, { pct, done }) + '</div>' +
             '<div class="lesson-body">' +
               '<div class="lesson-status-row"><span class="status-dot-label ' + statusCls + ' tnum"><span class="status-dot"></span>' + statusTxt + '</span></div>' +
@@ -1546,15 +1849,16 @@
         '</div>' +
         overviewBandHtml +
         '<div class="filter-toolbar">' +
-          '<div class="cat-tabs" role="tablist" aria-label="Ангилал">' +
+          '<div class="cat-tabs" id="catTabs" role="tablist" aria-label="Ангилал">' +
             categories.map(c => {
               const cnt = c === 'Бүгд' ? totalCount : (catCounts.get(c) || 0);
               return '<button type="button" class="cat-pill' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + ' <span class="cat-pill-cnt">' + cnt + '</span></button>';
             }).join('') +
           '</div>' +
           '<div class="filter-controls">' +
-            '<div class="search-wrap">' + ICO.search + '<input type="search" class="search-input" id="catSearch" placeholder="Хичээл хайх…" value="' + esc(state.search) + '" aria-label="Хичээл хайх">' +
-              (state.search ? '<button type="button" class="search-clear" id="btnClearSearch" aria-label="Цэвэрлэх">×</button>' : '<span class="search-kbd">/</span>') +
+            '<div class="search-wrap" id="searchWrap">' + ICO.search + '<input type="search" class="search-input" id="catSearch" placeholder="Хичээл хайх…" value="' + esc(state.search) + '" aria-label="Хичээл хайх">' +
+              '<button type="button" class="search-clear" id="btnClearSearch" aria-label="Цэвэрлэх"' + (state.search ? '' : ' hidden') + '>×</button>' +
+              '<span class="search-kbd" id="searchKbd"' + (state.search ? ' hidden' : '') + '>/</span>' +
             '</div>' +
             '<select class="sort-select" id="catSort" aria-label="Эрэмбэлэх">' +
               '<option value="order"' + (state.sort === 'order' ? ' selected' : '') + '>Дарааллаар</option>' +
@@ -1563,48 +1867,143 @@
             '</select>' +
           '</div>' +
         '</div>' +
-        gridHtml +
+        '<div id="catalogGridSlot">' + buildGridHtml(filtered, false) + '</div>' +
       '</div>';
 
     const ringEl = $('#catalogProgressRing', mainEl);
-    if (ringEl) {
+    const barFill = $('#catalogStatsBarFill', mainEl);
+    if (ringEl || barFill) {
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (ringEl.isConnected) ringEl.style.strokeDashoffset = ringEl.dataset.targetOffset;
+        if (ringEl && ringEl.isConnected) ringEl.style.strokeDashoffset = ringEl.dataset.targetOffset;
+        if (barFill && barFill.isConnected) barFill.style.width = overallPct + '%';
       }));
     }
+    animateCountUp($('#catalogPctVal', mainEl), overallPct, { suffix: '%', duration: 680 });
+    animateCountUp($('#catalogDoneVal', mainEl), doneCount, { duration: 540 });
+    animateCountUp($('#catalogStatsDoneVal', mainEl), doneCount, { duration: 540 });
+
+    const openLessonFromEl = (slug, thumbEl) => {
+      state.transitionSlug = slug;
+      if (thumbEl && typeof document.startViewTransition === 'function' && !prefersReducedMotion()) {
+        thumbEl.style.viewTransitionName = 'lesson-hero';
+        thumbEl.setAttribute('data-vt-hero', '1');
+      }
+      location.hash = '#/lesson/' + encodeURIComponent(slug);
+    };
+
     const contBar = $('#continueBar', mainEl);
     if (contBar) {
-      const go = () => { location.hash = '#/lesson/' + encodeURIComponent(contBar.dataset.slug); };
+      const go = () => openLessonFromEl(contBar.dataset.slug, $('.continue-thumb', contBar));
       contBar.onclick = go;
       contBar.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     }
-    mainEl.querySelectorAll('.lesson-card').forEach(card => {
-      const go = () => { location.hash = '#/lesson/' + encodeURIComponent(card.dataset.slug); };
-      card.onclick = go;
-      card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
-    });
+
+    const gridSlot = $('#catalogGridSlot', mainEl);
+    const bindCards = () => {
+      if (!gridSlot) return;
+      gridSlot.querySelectorAll('.lesson-card').forEach(card => {
+        const go = () => openLessonFromEl(card.dataset.slug, $('.lesson-thumb', card));
+        card.onclick = go;
+        card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+      });
+      bindCardTilt(gridSlot);
+      const resetBtn = $('#btnResetFilters', gridSlot);
+      if (resetBtn) resetBtn.onclick = () => {
+        state.search = ''; state.category = 'Бүгд'; state.sort = 'order';
+        if (searchEl) searchEl.value = '';
+        if (sortEl) sortEl.value = 'order';
+        syncSearchAffordance();
+        syncCatPills(true);
+        syncCatalogHash();
+        updateGridWithFlip();
+      };
+    };
+
+    const updateGridWithFlip = () => {
+      if (!gridSlot) return;
+      const prevRects = new Map();
+      gridSlot.querySelectorAll('.lesson-card[data-slug]').forEach(c => {
+        prevRects.set(c.dataset.slug, c.getBoundingClientRect());
+      });
+      const nextList = getFilteredSystems();
+      gridSlot.innerHTML = buildGridHtml(nextList, true);
+      bindCards();
+      if (prefersReducedMotion()) return;
+      let enterIdx = 0;
+      gridSlot.querySelectorAll('.lesson-card[data-slug]').forEach(card => {
+        const prev = prevRects.get(card.dataset.slug);
+        if (prev) {
+          const cur = card.getBoundingClientRect();
+          const dx = prev.left - cur.left;
+          const dy = prev.top - cur.top;
+          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+            card.style.transition = 'none';
+            card.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0)';
+            requestAnimationFrame(() => {
+              card.style.transition = 'transform 360ms var(--ease-out), box-shadow 280ms var(--ease-out), border-color 240ms ease';
+              card.style.transform = '';
+              setTimeout(() => { card.style.transition = ''; }, 380);
+            });
+          }
+        } else {
+          card.style.setProperty('--stagger', Math.min(enterIdx++ * 36, 220) + 'ms');
+          card.classList.add('card-entering');
+        }
+      });
+    };
+
+    const catTabs = $('#catTabs', mainEl);
+    const catLiquid = initLiquidIndicator(catTabs, '.cat-pill', { variant: 'accent', mode: 'pill' });
+    const syncCatPills = (animate) => {
+      let activeBtn = null;
+      mainEl.querySelectorAll('.cat-pill').forEach(b => {
+        const isAct = b.dataset.cat === state.category;
+        b.classList.toggle('active', isAct);
+        if (isAct) activeBtn = b;
+      });
+      if (catLiquid && activeBtn) catLiquid.moveTo(activeBtn, animate);
+    };
     mainEl.querySelectorAll('.cat-pill').forEach(btn => {
-      btn.onclick = () => { state.category = btn.dataset.cat; syncCatalogHash(); renderCatalog(); };
+      btn.onclick = () => {
+        if (state.category === btn.dataset.cat) return;
+        state.category = btn.dataset.cat;
+        syncCatPills(true);
+        syncCatalogHash();
+        updateGridWithFlip();
+      };
     });
+
     const sortEl = $('#catSort', mainEl);
-    if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; syncCatalogHash(); renderCatalog(); };
+    if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; syncCatalogHash(); updateGridWithFlip(); };
     const searchEl = $('#catSearch', mainEl);
+    const clearBtn = $('#btnClearSearch', mainEl);
+    const kbdEl = $('#searchKbd', mainEl);
+    const syncSearchAffordance = () => {
+      const hasVal = Boolean(state.search);
+      if (clearBtn) clearBtn.hidden = !hasVal;
+      if (kbdEl) kbdEl.hidden = hasVal;
+    };
     if (searchEl) {
       let timer = null;
       searchEl.oninput = () => {
         clearTimeout(timer);
         const val = searchEl.value;
         timer = setTimeout(() => {
-          state.search = val; syncCatalogHash(); renderCatalog();
-          const fresh = $('#catSearch', mainEl);
-          if (fresh) { fresh.focus(); fresh.setSelectionRange(val.length, val.length); }
+          state.search = val;
+          syncSearchAffordance();
+          syncCatalogHash();
+          updateGridWithFlip();
         }, 160);
       };
     }
-    const clearBtn = $('#btnClearSearch', mainEl);
-    if (clearBtn) clearBtn.onclick = () => { state.search = ''; syncCatalogHash(); renderCatalog(); };
-    const resetBtn = $('#btnResetFilters', mainEl);
-    if (resetBtn) resetBtn.onclick = () => { state.search = ''; state.category = 'Бүгд'; state.sort = 'order'; syncCatalogHash(); renderCatalog(); };
+    if (clearBtn) clearBtn.onclick = () => {
+      state.search = '';
+      if (searchEl) { searchEl.value = ''; searchEl.focus(); }
+      syncSearchAffordance();
+      syncCatalogHash();
+      updateGridWithFlip();
+    };
+    bindCards();
 
     const onKey = e => {
       if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement && document.activeElement.tagName) || '')) {
@@ -1680,19 +2079,29 @@
     const label = $('#rateLabel', mainEl);
     const btn = $('#btnSubmitRating', mainEl);
     const commentEl = $('#ratingComment', mainEl);
+    const waveStars = (container, upto, attr) => {
+      if (!container || prefersReducedMotion()) return;
+      container.querySelectorAll('[' + attr + ']').forEach(s => {
+        const i = Number(s.getAttribute(attr));
+        s.style.setProperty('--star-i', String(Math.max(0, i - 1)));
+        s.classList.remove('wave');
+        if (i <= upto) { void s.offsetWidth; s.classList.add('wave'); }
+      });
+    };
     const setSelected = (v, pop) => {
       group.dataset.selected = String(v);
       paintStars(group, v, 'data-rate');
       if (label) { label.textContent = ratingLabelText(v, false); label.classList.toggle('has-val', v > 0); }
       if (btn) btn.disabled = !(v >= 1);
       if (pop) {
+        waveStars(group, v, 'data-rate');
         const b = group.querySelector('[data-rate="' + v + '"]');
         if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
       }
     };
     group.querySelectorAll('[data-rate]').forEach(b => {
       const v = Number(b.dataset.rate);
-      b.onmouseenter = () => { paintStars(group, v, 'data-rate'); if (label) { label.textContent = ratingLabelText(v, false); label.classList.add('has-val'); } };
+      b.onmouseenter = () => { paintStars(group, v, 'data-rate'); waveStars(group, v, 'data-rate'); if (label) { label.textContent = ratingLabelText(v, false); label.classList.add('has-val'); } };
       b.onclick = () => setSelected(v, true);
       b.onkeydown = e => {
         const cur = Number(group.dataset.selected) || 0;
@@ -1710,7 +2119,14 @@
 
     const openCard = (preselect) => {
       state.lessonDetailTab = 'overview';
-      mainEl.querySelectorAll('.detail-tab').forEach(b => b.classList.toggle('active', b.dataset.dtab === 'overview'));
+      let ovBtn = null;
+      mainEl.querySelectorAll('.detail-tab').forEach(b => {
+        const isOv = b.dataset.dtab === 'overview';
+        b.classList.toggle('active', isOv);
+        if (isOv) ovBtn = b;
+      });
+      const dt = $('.detail-tabs', mainEl);
+      if (dt && dt._liquidMoveTo && ovBtn) dt._liquidMoveTo(ovBtn, true);
       const po = $('#paneOverview', mainEl); if (po) po.hidden = false;
       const pp = $('#panePdf', mainEl); if (pp) pp.hidden = true;
       const pq = $('#paneQa', mainEl); if (pq) pq.hidden = true;
@@ -1770,6 +2186,7 @@
         if (label) label.textContent = ratingLabelText(v, true);
         const hint = $('#ratingSavedHint', mainEl); if (hint) hint.textContent = 'Та өмнө нь үнэлсэн. Хүсвэл шинэчилж болно.';
         const prompt = $('#ratingPrompt', mainEl); if (prompt) dismissRatingPrompt(prompt);
+        spawnSparkleBurst(group, { palette: 'gold', count: 16, spread: 48 });
         toast('Үнэлгээ хадгалагдлаа — баярлалаа!', 'ok');
       } catch (_) {
         if (prevMine) state.myRatings[sys.id] = prevMine; else delete state.myRatings[sys.id];
@@ -1804,7 +2221,17 @@
     const ps = $('#promptStars', slot);
     ps.querySelectorAll('[data-prompt-rate]').forEach(b => {
       const v = Number(b.dataset.promptRate);
-      b.onmouseenter = () => paintStars(ps, v, 'data-prompt-rate');
+      b.onmouseenter = () => {
+        paintStars(ps, v, 'data-prompt-rate');
+        if (!prefersReducedMotion()) {
+          ps.querySelectorAll('[data-prompt-rate]').forEach(st => {
+            const idx = Number(st.dataset.promptRate);
+            st.style.setProperty('--star-i', String(Math.max(0, idx - 1)));
+            st.classList.remove('wave');
+            if (idx <= v) { void st.offsetWidth; st.classList.add('wave'); }
+          });
+        }
+      };
       b.onclick = () => {
         paintStars(ps, v, 'data-prompt-rate');
         b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
@@ -1886,7 +2313,7 @@
         '</div>' +
         '<div class="lesson-workspace">' +
           '<div class="lesson-main-col">' +
-            '<div class="video-stage">' + stageHtml + '</div>' +
+            '<div class="video-stage"' + (state.transitionSlug === sys.slug ? ' data-vt-hero="1" style="view-transition-name:lesson-hero"' : '') + '>' + stageHtml + '</div>' +
             (vsrc.kind === 'video'
               ? '<div class="player-bar">' +
                   '<div class="speed-group" role="group" aria-label="Тоглуулах хурд"><span class="speed-label">Хурд</span>' +
@@ -1951,23 +2378,43 @@
         '</div>' +
       '</div>';
 
+    const detailTabsEl = $('.detail-tabs', mainEl);
+    const detailLiquid = initLiquidIndicator(detailTabsEl, '.detail-tab', { variant: 'underline', mode: 'underline', underlineHeight: 3 });
+    const detailOrder = ['overview', 'pdf', 'qa'];
     mainEl.querySelectorAll('.detail-tab').forEach(btn => {
       btn.onclick = () => {
+        const prevIdx = detailOrder.indexOf(state.lessonDetailTab);
+        const nextIdx = detailOrder.indexOf(btn.dataset.dtab);
         state.lessonDetailTab = btn.dataset.dtab;
         mainEl.querySelectorAll('.detail-tab').forEach(b => b.classList.toggle('active', b === btn));
-        $('#paneOverview', mainEl).hidden = state.lessonDetailTab !== 'overview';
-        $('#panePdf', mainEl).hidden = state.lessonDetailTab !== 'pdf';
-        $('#paneQa', mainEl).hidden = state.lessonDetailTab !== 'qa';
+        if (detailLiquid) detailLiquid.moveTo(btn, true);
+        const pO = $('#paneOverview', mainEl), pP = $('#panePdf', mainEl), pQ = $('#paneQa', mainEl);
+        pO.hidden = state.lessonDetailTab !== 'overview';
+        pP.hidden = state.lessonDetailTab !== 'pdf';
+        pQ.hidden = state.lessonDetailTab !== 'qa';
+        const activePane = state.lessonDetailTab === 'overview' ? pO : (state.lessonDetailTab === 'pdf' ? pP : pQ);
+        triggerPaneSlide(activePane, nextIdx - prevIdx);
       };
     });
+    const sideTabsEl = $('.sidebar-tabs', mainEl);
+    const sideLiquid = initLiquidIndicator(sideTabsEl, '.sidebar-tab', { variant: 'surface', mode: 'pill' });
+    const sideOrder = ['notes', 'playlist'];
     mainEl.querySelectorAll('.sidebar-tab').forEach(btn => {
       btn.onclick = () => {
+        const prevIdx = sideOrder.indexOf(state.lessonSideTab);
+        const nextIdx = sideOrder.indexOf(btn.dataset.stab);
         state.lessonSideTab = btn.dataset.stab;
         mainEl.querySelectorAll('.sidebar-tab').forEach(b => b.classList.toggle('active', b === btn));
-        $('#sideNotesPane', mainEl).hidden = state.lessonSideTab !== 'notes';
-        $('#sidePlaylistPane', mainEl).hidden = state.lessonSideTab !== 'playlist';
+        if (sideLiquid) sideLiquid.moveTo(btn, true);
+        const pN = $('#sideNotesPane', mainEl), pPl = $('#sidePlaylistPane', mainEl);
+        pN.hidden = state.lessonSideTab !== 'notes';
+        pPl.hidden = state.lessonSideTab !== 'playlist';
+        triggerPaneSlide(state.lessonSideTab === 'notes' ? pN : pPl, nextIdx - prevIdx);
       };
     });
+    const ratingCardEl = $('#ratingCard', mainEl);
+    if (ratingCardEl) ratingCardEl.classList.add('scroll-reveal');
+    initScrollReveal(mainEl);
 
     bindRatingCard.openCard = null;
     bindRatingCard(sys);
@@ -1986,6 +2433,9 @@
         const bar = $('#stepsProgFill', mainEl);
         if (lbl) lbl.textContent = doneCnt + ' / ' + steps.length + ' гүйцэтгэсэн';
         if (bar) bar.style.width = (steps.length ? Math.round((doneCnt / steps.length) * 100) : 0) + '%';
+        if (nowCk && steps.length > 0 && doneCnt === steps.length) {
+          spawnSparkleBurst(btn, { palette: 'celebrate', count: 18, spread: 56 });
+        }
       };
     });
 
@@ -2009,11 +2459,14 @@
 
     if (videoEl) {
       videoEl.playbackRate = state.playbackRate;
+      const speedGroupEl = $('.speed-group', mainEl);
+      const speedLiquid = initLiquidIndicator(speedGroupEl, '.speed-pill', { variant: 'speed', mode: 'pill' });
       mainEl.querySelectorAll('.speed-pill').forEach(pill => {
         pill.onclick = () => {
           const sp = Number(pill.dataset.speed) || 1;
           state.playbackRate = sp; videoEl.playbackRate = sp;
           mainEl.querySelectorAll('.speed-pill').forEach(p => p.classList.toggle('active', p === pill));
+          if (speedLiquid) speedLiquid.moveTo(pill, true);
         };
       });
       if (shouldResume) {
@@ -2126,6 +2579,11 @@
       notesListEl.querySelectorAll('[data-del-note]').forEach(btn => {
         btn.onclick = async () => {
           const noteId = btn.dataset.delNote;
+          const row = btn.closest('.note-row');
+          if (row && !prefersReducedMotion()) {
+            row.classList.add('is-leaving');
+            await new Promise(r => setTimeout(r, 190));
+          }
           const prevNotes = [...state.learnerNotes];
           state.learnerNotes = state.learnerNotes.filter(x => x.id !== noteId);
           renderNotesList();
@@ -2232,29 +2690,53 @@
       '<div class="page-wrap">' +
         '<div class="admin-head"><div><h1 class="catalog-title">Удирдлагын самбар</h1></div><button type="button" class="btn btn-primary btn-sm" id="btnAddLesson">' + ICO.plus + ' Шинэ хичээл нэмэх</button></div>' +
         '<div class="kpi-grid">' +
-          '<div class="kpi-card"><div class="kpi-label">Нийт хичээл</div><div class="kpi-val">' + state.systems.length + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Суралцагчид</div><div class="kpi-val" id="kpiLearners">—</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Нийт үзсэн хугацаа</div><div class="kpi-val" id="kpiWatch">—</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Хариулаагүй асуулт</div><div class="kpi-val">' + unanswered + '</div></div>' +
-          '<div class="kpi-card kpi-rating"><div class="kpi-label">Дундаж үнэлгээ</div><div class="kpi-val" id="kpiRating">—</div><div class="kpi-sub tnum" id="kpiRatingSub"></div></div>' +
+          '<div class="kpi-card" style="--stagger:0ms"><div class="kpi-label">Нийт хичээл</div><div class="kpi-val tnum" id="kpiSystems">' + state.systems.length + '</div></div>' +
+          '<div class="kpi-card" style="--stagger:55ms"><div class="kpi-label">Суралцагчид</div><div class="kpi-val tnum" id="kpiLearners">—</div></div>' +
+          '<div class="kpi-card" style="--stagger:110ms"><div class="kpi-label">Нийт үзсэн хугацаа</div><div class="kpi-val tnum" id="kpiWatch">—</div></div>' +
+          '<div class="kpi-card" style="--stagger:165ms"><div class="kpi-label">Хариулаагүй асуулт</div><div class="kpi-val tnum" id="kpiUnanswered">' + unanswered + '</div></div>' +
+          '<div class="kpi-card kpi-rating" style="--stagger:220ms"><div class="kpi-label">Дундаж үнэлгээ</div><div class="kpi-val tnum" id="kpiRating">—</div><div class="kpi-sub tnum" id="kpiRatingSub"></div></div>' +
         '</div>' +
-        '<div class="detail-tabs admin-tabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
+        '<div class="detail-tabs admin-tabs" id="adminTabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'systems' ? ' active' : '') + '" data-atab="systems">Хичээлүүд <span class="tab-badge tnum">' + state.systems.length + '</span></button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'report' ? ' active' : '') + '" data-atab="report">Суралцагчид ба явц</button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'questions' ? ' active' : '') + '" data-atab="questions">Асуултууд <span class="tab-badge tnum">' + unanswered + '</span></button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'ratings' ? ' active' : '') + '" data-atab="ratings">Үнэлгээ ба санал <span class="tab-badge tnum" id="ratingTabBadge">' + (state.adminRatings ? state.adminRatings.length : '') + '</span></button>' +
         '</div>' +
-        '<div id="adminTabHost"></div>' +
+        '<div id="adminTabHost" class="admin-pane-wrap"></div>' +
       '</div>';
+    animateCountUp($('#kpiSystems', mainEl), state.systems.length, { duration: 540 });
+    animateCountUp($('#kpiUnanswered', mainEl), unanswered, { duration: 540 });
     const addBtn = $('#btnAddLesson', mainEl);
     if (addBtn) addBtn.onclick = () => openSystemModal(null);
-    mainEl.querySelectorAll('[data-atab]').forEach(btn => { btn.onclick = () => { state.adminTab = btn.dataset.atab; renderAdmin(); }; });
+
+    const adminTabsEl = $('#adminTabs', mainEl);
+    const adminLiquid = initLiquidIndicator(adminTabsEl, '.detail-tab', { variant: 'surface', mode: 'pill' });
+    const adminOrder = ['systems', 'report', 'questions', 'ratings'];
+    const mountAdminTab = (dir = 0) => {
+      const host = $('#adminTabHost', mainEl);
+      if (state.adminTab === 'systems') renderAdminSystems();
+      else if (state.adminTab === 'report') renderAdminReport();
+      else if (state.adminTab === 'ratings') renderAdminRatings();
+      else renderAdminQuestions();
+      if (dir !== 0 && host) triggerPaneSlide(host, dir);
+    };
+    mainEl.querySelectorAll('[data-atab]').forEach(btn => {
+      btn.onclick = () => {
+        if (state.adminTab === btn.dataset.atab) return;
+        const prevIdx = adminOrder.indexOf(state.adminTab);
+        const nextIdx = adminOrder.indexOf(btn.dataset.atab);
+        state.adminTab = btn.dataset.atab;
+        mainEl.querySelectorAll('[data-atab]').forEach(b => b.classList.toggle('active', b === btn));
+        if (adminLiquid) adminLiquid.moveTo(btn, true);
+        mountAdminTab(nextIdx - prevIdx);
+      };
+    });
     Promise.all([
       sb.from('training_learners').select('user_id', { count: 'exact', head: true }),
       sb.from('training_activity').select('spent_ms')
     ]).then(([lr, ar]) => {
       const kL = $('#kpiLearners', mainEl); const kW = $('#kpiWatch', mainEl);
-      if (kL && lr && !lr.error) kL.textContent = String(lr.count ?? 0);
+      if (kL && lr && !lr.error) animateCountUp(kL, lr.count ?? 0, { duration: 600 });
       if (kW && ar && !ar.error) { const sum = (ar.data || []).reduce((acc, r) => acc + (Number(r.spent_ms) || 0), 0); kW.textContent = formatShortMinutesMs(sum); }
     }).catch(() => {});
     loadAdminRatings(true).then(rows => {
@@ -2263,13 +2745,11 @@
       if (!k) return;
       if (!rows.length) { k.textContent = '—'; if (ks) ks.textContent = 'Үнэлгээ алга'; return; }
       const avg = rows.reduce((a, r) => a + (Number(r.rating) || 0), 0) / rows.length;
-      k.innerHTML = '<span class="kpi-star">' + starIcon(18, 'on') + '</span>' + fmtAvg(avg);
+      k.innerHTML = '<span class="kpi-star">' + starIcon(18, 'on') + '</span><span id="kpiRatingNum">0.0</span>';
+      animateCountUp($('#kpiRatingNum', k), avg, { decimals: 1, duration: 680 });
       if (ks) ks.textContent = rows.length + ' үнэлгээ · ' + rows.filter(r => r.comment).length + ' санал';
     }).catch(() => {});
-    if (state.adminTab === 'systems') renderAdminSystems();
-    else if (state.adminTab === 'report') renderAdminReport();
-    else if (state.adminTab === 'ratings') renderAdminRatings();
-    else renderAdminQuestions();
+    mountAdminTab(0);
   }
 
   async function loadAdminRatings(force = false) {
@@ -2336,6 +2816,8 @@
         '</div><div class="toolbar-group"><button type="button" class="btn btn-primary btn-sm" id="btnFbCsv">' + ICO.download + ' CSV татах</button></div></div>' +
         '<div id="fbList"></div>';
 
+      staggerTableRows(host);
+      animateDistBars(host);
       const lessonSel = $('#fbLessonFilter', host), starSel = $('#fbStarFilter', host), onlyC = $('#fbOnlyComments', host), listEl = $('#fbList', host);
       const titleOf = id => { const sx = state.systems.find(x => x.id === id); return sx ? sx.title : 'Устгасан хичээл'; };
       let visible = [];
@@ -2352,7 +2834,8 @@
           '</tbody></table></div></div>';
       };
       lessonSel.onchange = draw; starSel.onchange = draw; onlyC.onchange = draw;
-      $('#btnFbCsv', host).onclick = () => {
+      $('#btnFbCsv', host).onclick = (ev) => {
+        pulseButtonFeedback(ev.currentTarget);
         const header = ['Суралцагч', 'Имэйл', 'Хичээл', 'Үнэлгээ', 'Санал хүсэлт', 'Огноо (UTC+8)'];
         const lines = [header, ...visible.map(r => [r.learner_name || 'Суралцагч', r.learner_email || '', titleOf(r.system_id), r.rating, r.comment || '', formatUbDateTime(r.updated_at || r.created_at)])]
           .map(cols => cols.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
@@ -2380,6 +2863,7 @@
         '<td>' + (s.is_active !== false ? '<span class="badge badge-green">Идэвхтэй</span>' : '<span class="badge badge-zinc">Нуусан</span>') + '</td>' +
         '<td style="text-align:right;white-space:nowrap"><button type="button" class="btn btn-secondary btn-sm" data-edit="' + esc(s.id) + '">Засах</button> <button type="button" class="btn btn-danger btn-sm" data-del="' + esc(s.id) + '">Устгах</button></td></tr>'
       ).join('') + '</tbody></table></div></div>';
+    staggerTableRows(host);
     loadAdminRatings(true).then(rows => {
       if (!host.isConnected) return;
       host.querySelectorAll('[data-avg-cell]').forEach(td => { td.innerHTML = adminLessonAvgHtml(td.dataset.avgCell, rows); });
@@ -2419,6 +2903,7 @@
       resultEl.innerHTML = '<div class="table-card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Нэр</th><th>Имэйл</th><th>Утас</th><th>Дуусгасан</th><th>Нийт үзсэн</th><th>Сүүлд орсон</th></tr></thead><tbody>' +
         rows.map(r => '<tr><td style="font-weight:500">' + esc(r.name) + '</td><td>' + esc(r.email) + '</td><td class="tnum">' + esc(r.phone || '—') + '</td><td class="tnum"><span class="badge ' + (r.doneCount > 0 ? 'badge-green' : 'badge-zinc') + '">' + r.doneCount + '/' + state.systems.length + '</span></td><td class="tnum">' + esc(formatCompactDurationMs(r.spentMs)) + '</td><td class="tnum" style="color:var(--ink-3)">' + esc(formatUbDateTime(r.lastLogin)) + '</td></tr>').join('') +
         '</tbody></table></div></div>';
+      staggerTableRows(resultEl);
     };
     const loadReport = async () => {
       const fromDay = fromEl.value || '', untilDay = untilEl.value || '';
@@ -2449,6 +2934,7 @@
     $('#btnRepFilter', host).onclick = loadReport;
     searchEl.oninput = drawTable;
     csvBtn.onclick = () => {
+      pulseButtonFeedback(csvBtn);
       const header = ['Нэр', 'Имэйл', 'Утас', 'Дуусгасан хичээл', 'Үзсэн хугацаа (сек)', 'Сүүлд орсон'];
       const lines = [header, ...lastRows.map(r => [r.name, r.email, r.phone, r.doneCount, Math.floor(r.spentMs / 1000), formatUbDateTime(r.lastLogin)])]
         .map(cols => cols.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
@@ -2484,15 +2970,26 @@
     });
   }
 
+  let modalCloseTimer = 0;
   function openModal(html, onClose) {
+    if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = 0; }
+    modalRoot.classList.remove('is-closing');
     state.modalOnClose = onClose || null;
     modalRoot.innerHTML = html; modalRoot.hidden = false;
     modalRoot.onclick = e => { if (e.target === modalRoot) closeModal(); };
     modalRoot.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeModal; });
   }
   function closeModal() {
-    modalRoot.hidden = true; modalRoot.innerHTML = '';
-    if (state.modalOnClose) { const fn = state.modalOnClose; state.modalOnClose = null; try { fn(); } catch (_) {} }
+    if (modalRoot.hidden || modalRoot.classList.contains('is-closing')) return;
+    const finish = () => {
+      modalCloseTimer = 0;
+      modalRoot.classList.remove('is-closing');
+      modalRoot.hidden = true; modalRoot.innerHTML = '';
+      if (state.modalOnClose) { const fn = state.modalOnClose; state.modalOnClose = null; try { fn(); } catch (_) {} }
+    };
+    if (prefersReducedMotion()) { finish(); return; }
+    modalRoot.classList.add('is-closing');
+    modalCloseTimer = setTimeout(finish, 195);
   }
 
   function openAdminLoginModal() {
@@ -2643,12 +3140,32 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#11140F' : '#F6F2E8');
   }
-  function setTheme(theme, persist) {
+  function applyThemeDom(theme, persist) {
     const root = document.documentElement;
-    root.classList.add('theme-anim');
     root.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
     if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch (_) {} }
     syncThemeControls();
+  }
+  function setTheme(theme, persist, origin) {
+    const root = document.documentElement;
+    const next = theme === 'dark' ? 'dark' : 'light';
+    if (origin && typeof document.startViewTransition === 'function' && !prefersReducedMotion()) {
+      const x = Math.round(origin.x);
+      const y = Math.round(origin.y);
+      const maxR = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
+      root.classList.add('vt-theme-reveal');
+      const vt = document.startViewTransition(() => applyThemeDom(next, persist));
+      vt.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + maxR + 'px at ' + x + 'px ' + y + 'px)'] },
+          { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
+        );
+      }).catch(() => {});
+      vt.finished.finally(() => root.classList.remove('vt-theme-reveal'));
+      return;
+    }
+    root.classList.add('theme-anim');
+    applyThemeDom(next, persist);
     window.clearTimeout(setTheme._t);
     setTheme._t = window.setTimeout(() => root.classList.remove('theme-anim'), 420);
   }
@@ -2665,10 +3182,37 @@
     const btn = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
     if (!btn) return;
     e.preventDefault();
-    setTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+    const r = btn.getBoundingClientRect();
+    const origin = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const nextTheme = currentTheme() === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme, true, origin);
     const txt = btn.querySelector('.theme-toggle-text');
-    if (txt) txt.textContent = currentTheme() === 'dark' ? 'Цайвар горим' : 'Харанхуй горим';
+    if (txt) txt.textContent = nextTheme === 'dark' ? 'Цайвар горим' : 'Харанхуй горим';
   });
+
+  // Global button click ripple (lightweight, transform/opacity only)
+  document.addEventListener('pointerdown', e => {
+    if (prefersReducedMotion()) return;
+    const btn = e.target && e.target.closest ? e.target.closest('.btn, .cat-pill, .speed-pill, .detail-tab, .sidebar-tab') : null;
+    if (!btn || btn.disabled) return;
+    const r = btn.getBoundingClientRect();
+    const size = Math.max(r.width, r.height, 44);
+    const rip = document.createElement('span');
+    rip.className = 'btn-ripple';
+    rip.style.width = size + 'px';
+    rip.style.height = size + 'px';
+    rip.style.left = (e.clientX - r.left) + 'px';
+    rip.style.top = (e.clientY - r.top) + 'px';
+    btn.appendChild(rip);
+    rip.addEventListener('animationend', () => rip.remove(), { once: true });
+    setTimeout(() => { if (rip.parentNode) rip.remove(); }, 600);
+  }, { passive: true });
+
+  // Sticky topbar subtle compaction on scroll
+  window.addEventListener('scroll', () => {
+    if (!siteHeader) return;
+    siteHeader.classList.toggle('is-scrolled', window.scrollY > 14);
+  }, { passive: true });
   try {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onSys = ev => {
