@@ -1575,7 +1575,8 @@
       '<div class="auth-split">' + showcaseHtml +
         '<section class="auth-panel">' +
           themeToggleHtml('theme-toggle-auth') +
-          '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар · Сургалтын сан</span></div>' +
+          '<div class="auth-mobile-brand"><img src="assets/emblem.svg" width="28" height="28" alt="ТЦҮЗГ"><span>Төрийн цахим үйлчилгээний зохицуулалтын газар&nbsp;· Сургалтын сан</span></div>' +
+          '<div class="auth-mobile-intro"><div class="auth-mobile-intro-kicker">Цахимаар нэн тэргүүнд</div><p class="auth-mobile-intro-title">Цахим ур чадварын видео сургалтын платформ</p></div>' +
           '<div class="auth-box"><div class="auth-card"><div class="auth-form-stage">' + formHtml + '</div>' +
             '<div class="auth-footer-row"><span class="auth-footer-org"><img class="auth-footer-emblem" src="assets/emblem.svg" width="19" height="19" alt="" aria-hidden="true"><span>ТЦҮЗГ · Цахим сургалт</span></span><button type="button" class="auth-staff-link" id="btnStaffGate">Админ нэвтрэх →</button></div>' +
           '</div></div>' +
@@ -1652,6 +1653,7 @@
       const resendBtn = $('#btnResendOtp', mainEl);
       if (resendBtn) resendBtn.onclick = () => requestEmailOtp(true);
     }
+    if (previousAuthTabs) mainEl.querySelector('.auth-split').classList.add('auth-mobile-rerender');
     setupAuthTabs(previousAuthTabs);
   }
 
