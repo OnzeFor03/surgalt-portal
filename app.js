@@ -94,7 +94,10 @@
     reportSearch: '',
     routeVersion: 0,
     cleanups: [],
-    modalOnClose: null
+    modalOnClose: null,
+    authHeroEntered: false,
+    lastView: '',
+    celebratedLessons: {}
   };
 
   function esc(s) {
@@ -594,15 +597,16 @@
   }
 
   function bindCardTilt(root) {
-    if (!root || !isFinePointer() || prefersReducedMotion()) return;
+    if (!root || prefersReducedMotion()) return;
     root.querySelectorAll('.lesson-card').forEach(card => {
       if (card._tiltBound) return;
       card._tiltBound = true;
       let rect = null;
       let raf = 0;
       let lx = 0, ly = 0;
-      card.addEventListener('pointerenter', () => { rect = card.getBoundingClientRect(); card.classList.add('is-tilting'); }, { passive: true });
+      card.addEventListener('pointerenter', e => { if (e.pointerType && e.pointerType !== 'mouse') return; rect = card.getBoundingClientRect(); card.classList.add('is-tilting'); }, { passive: true });
       card.addEventListener('pointermove', e => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
         if (!rect) rect = card.getBoundingClientRect();
         lx = e.clientX - rect.left;
         ly = e.clientY - rect.top;
@@ -614,10 +618,10 @@
           const ny = (ly / rect.height) - 0.5;
           card.style.setProperty('--mx', lx.toFixed(0) + 'px');
           card.style.setProperty('--my', ly.toFixed(0) + 'px');
-          card.style.setProperty('--tilt-x', (-ny * 5.5).toFixed(2) + 'deg');
-          card.style.setProperty('--tilt-y', (nx * 6.5).toFixed(2) + 'deg');
-          card.style.setProperty('--px', (-nx * 6).toFixed(1) + 'px');
-          card.style.setProperty('--py', (-ny * 5).toFixed(1) + 'px');
+          card.style.setProperty('--tilt-x', (-ny * 3.4).toFixed(2) + 'deg');
+          card.style.setProperty('--tilt-y', (nx * 4.0).toFixed(2) + 'deg');
+          card.style.setProperty('--px', (-nx * 4.5).toFixed(1) + 'px');
+          card.style.setProperty('--py', (-ny * 3.5).toFixed(1) + 'px');
         });
       }, { passive: true });
       card.addEventListener('pointerleave', () => {
@@ -675,11 +679,54 @@
     pane.classList.add(dir >= 0 ? 'pane-slide-right' : 'pane-slide-left');
   }
 
-  function runRouteTransition(doSwap) {
+  function bindHeroParallax(showcaseEl) {
+    if (!showcaseEl || prefersReducedMotion()) return;
+    let rect = null;
+    let raf = 0;
+    let lx = 0, ly = 0;
+    const onEnter = e => { if (e.pointerType && e.pointerType !== 'mouse') return; rect = showcaseEl.getBoundingClientRect(); showcaseEl.classList.add('is-parallax'); };
+    const onMove = e => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      if (!rect) rect = showcaseEl.getBoundingClientRect();
+      lx = e.clientX - rect.left;
+      ly = e.clientY - rect.top;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!rect || !rect.width || !rect.height) return;
+        const nx = (lx / rect.width) - 0.5;
+        const ny = (ly / rect.height) - 0.5;
+        showcaseEl.style.setProperty('--hero-px', (-nx * 14).toFixed(1) + 'px');
+        showcaseEl.style.setProperty('--hero-py', (-ny * 10).toFixed(1) + 'px');
+      });
+    };
+    const onLeave = () => {
+      rect = null;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      showcaseEl.classList.remove('is-parallax');
+      showcaseEl.style.setProperty('--hero-px', '0px');
+      showcaseEl.style.setProperty('--hero-py', '0px');
+    };
+    showcaseEl.addEventListener('pointerenter', onEnter, { passive: true });
+    showcaseEl.addEventListener('pointermove', onMove, { passive: true });
+    showcaseEl.addEventListener('pointerleave', onLeave, { passive: true });
+    state.cleanups.push(() => {
+      if (raf) cancelAnimationFrame(raf);
+      showcaseEl.removeEventListener('pointerenter', onEnter);
+      showcaseEl.removeEventListener('pointermove', onMove);
+      showcaseEl.removeEventListener('pointerleave', onLeave);
+    });
+  }
+
+  function runRouteTransition(doSwap, dir) {
     const canVt = typeof document.startViewTransition === 'function' && !prefersReducedMotion() && !document.documentElement.classList.contains('vt-theme-reveal');
     if (canVt && state.hasRenderedOnce) {
+      const root = document.documentElement;
+      if (dir === 'forward') root.classList.add('vt-dir-forward');
+      else if (dir === 'back') root.classList.add('vt-dir-back');
       const vt = document.startViewTransition(() => { doSwap(); });
       vt.finished.finally(() => {
+        root.classList.remove('vt-dir-forward', 'vt-dir-back');
         document.querySelectorAll('[data-vt-hero]').forEach(el => {
           el.style.viewTransitionName = '';
           el.removeAttribute('data-vt-hero');
@@ -996,6 +1043,9 @@
       let navHtml = '<a class="nav-link ' + (r.view === 'catalog' || r.view === 'lesson' ? 'active' : '') + '" href="#/">Хичээлүүд</a>';
       if (state.isAdmin) navHtml += '<a class="nav-link ' + (r.view === 'admin' ? 'active' : '') + '" href="#/admin">Удирдлага</a>';
       topNavEl.innerHTML = navHtml;
+      if (state.isAdmin) {
+        initLiquidIndicator(topNavEl, '.nav-link', { variant: 'underline', mode: 'underline' });
+      }
     }
     if (topRightEl) {
       if (state.isAdmin || state.phoneSession) {
@@ -1020,10 +1070,30 @@
         const btn = $('#btnProfileMenu', topRightEl);
         const menu = $('#profileMenu', topRightEl);
         if (btn && menu) {
-          btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
-          const onDocClick = e => { if (!menu.hidden && !topRightEl.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
+          let closeMenuTimer = 0;
+          const closeProfileMenu = () => {
+            if (menu.hidden || menu.classList.contains('is-closing')) return;
+            btn.setAttribute('aria-expanded', 'false');
+            if (prefersReducedMotion()) { menu.hidden = true; return; }
+            menu.classList.add('is-closing');
+            closeMenuTimer = setTimeout(() => {
+              closeMenuTimer = 0;
+              menu.classList.remove('is-closing');
+              menu.hidden = true;
+            }, 165);
+          };
+          const openProfileMenu = () => {
+            if (closeMenuTimer) { clearTimeout(closeMenuTimer); closeMenuTimer = 0; }
+            menu.classList.remove('is-closing');
+            menu.hidden = false;
+            btn.setAttribute('aria-expanded', 'true');
+          };
+          btn.onclick = e => { e.stopPropagation(); if (menu.hidden || menu.classList.contains('is-closing')) openProfileMenu(); else closeProfileMenu(); };
+          const onDocClick = e => { if (!menu.hidden && !topRightEl.contains(e.target)) closeProfileMenu(); };
+          const onEsc = e => { if (e.key === 'Escape' && !menu.hidden) { closeProfileMenu(); btn.focus(); } };
           document.addEventListener('click', onDocClick);
-          state.cleanups.push(() => document.removeEventListener('click', onDocClick));
+          document.addEventListener('keydown', onEsc);
+          state.cleanups.push(() => { if (closeMenuTimer) clearTimeout(closeMenuTimer); document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onEsc); });
         }
         const outBtn = $('#btnLogout', topRightEl);
         if (outBtn) outBtn.onclick = doLogout;
@@ -1086,20 +1156,26 @@
       updateHeader(route);
     }
     if (route.view === 'lesson') {
-      runRouteTransition(() => renderLessonWorkspace(route.slug));
+      const dir = state.lastView === 'catalog' ? 'forward' : '';
+      state.lastView = 'lesson';
+      runRouteTransition(() => renderLessonWorkspace(route.slug), dir);
       state.hasRenderedOnce = true;
     } else {
       if (route.params.has('q')) state.search = route.params.get('q') || '';
       if (route.params.has('cat')) state.category = route.params.get('cat') || 'Бүгд';
       if (route.params.has('sort')) state.sort = route.params.get('sort') || 'order';
-      runRouteTransition(() => renderCatalog());
+      const dir = state.lastView === 'lesson' ? 'back' : '';
+      state.lastView = 'catalog';
+      runRouteTransition(() => renderCatalog(), dir);
       state.hasRenderedOnce = true;
     }
   }
 
   function renderSkeletonCatalog() {
     mainEl.innerHTML =
-      '<div class="skel-page"><div class="skel-bar" style="width:200px;height:26px;margin-bottom:20px"></div><div class="skel-grid">' +
+      '<div class="skel-page" role="status" aria-busy="true"><div class="skel-bar" style="width:220px;height:28px;margin-bottom:18px;border-radius:8px"></div>' +
+      '<div class="skel-overview"><div class="skel-ov-block"></div><div class="skel-ov-block"></div><div class="skel-ov-block"></div></div>' +
+      '<div class="skel-grid">' +
       [0,1,2].map(() => '<div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:38%;height:12px"></div><div class="skel-bar" style="width:86%;height:16px"></div><div class="skel-bar" style="width:66%;height:13px"></div></div></div>').join('') +
       '</div></div>';
   }
@@ -1653,7 +1729,31 @@
       const resendBtn = $('#btnResendOtp', mainEl);
       if (resendBtn) resendBtn.onclick = () => requestEmailOtp(true);
     }
-    if (previousAuthTabs) mainEl.querySelector('.auth-split').classList.add('auth-mobile-rerender');
+    const splitEl = mainEl.querySelector('.auth-split');
+    if (previousAuthTabs && splitEl) splitEl.classList.add('auth-mobile-rerender');
+    if (splitEl && !state.authHeroEntered && !previousAuthTabs && !prefersReducedMotion()) {
+      splitEl.classList.add('auth-hero-enter');
+      state.authHeroEntered = true;
+    }
+    if (isCode) {
+      const stage = $('.auth-form-stage', mainEl);
+      if (stage) stage.classList.add('otp-step-enter');
+      const digits = Array.from(mainEl.querySelectorAll('.otp-digit'));
+      digits.forEach(d => {
+        d.addEventListener('input', () => {
+          d.classList.toggle('is-filled', Boolean(d.value));
+        });
+      });
+      if (state.otpError) {
+        const otpRow = $('.otp-inputs', mainEl);
+        if (otpRow) otpRow.classList.add('is-shake');
+      }
+    } else if (state.otpError || state.otpEmailError || state.otpNameError || state.otpPhoneError) {
+      const firstErrField = $('.field-err', mainEl) || $('.alert-err:not([hidden])', mainEl);
+      if (firstErrField && firstErrField.parentElement) firstErrField.parentElement.classList.add('is-shake');
+    }
+    bindHeroParallax($('.auth-showcase', mainEl));
+    if (window.V24Kit && !previousAuthTabs) window.V24Kit.applyKineticHeadlines(mainEl);
     setupAuthTabs(previousAuthTabs);
   }
 
@@ -1798,7 +1898,7 @@
           '<div class="overview-stats-top"><span class="overview-label">Дууссан хичээл</span>' +
             '<span class="overview-stats-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span></div>' +
           '<div class="overview-stats-val tnum"><span id="catalogStatsDoneVal">' + doneCount + '</span><span class="overview-stats-den"> / ' + totalCount + '</span></div>' +
-          '<div class="overview-stats-bar" aria-hidden="true"><span id="catalogStatsBarFill" style="width:0%"></span></div>' +
+          '<div class="overview-stats-bar" aria-hidden="true"><span id="catalogStatsBarFill"></span></div>' +
           '<div class="overview-sub tnum">' + (totalCount === 0 ? 'Хичээл хүлээгдэж байна' : (allDone ? 'Бүх хичээл дууссан' : ('Үлдсэн ' + Math.max(0, totalCount - doneCount) + ' хичээл · ' + formatShortMinutesMs(totalSpentMs)))) + '</div>' +
         '</div>' +
       '</section>';
@@ -1833,16 +1933,48 @@
           const hasPdf = Boolean(s.guide_pdf_url);
           const staggerMs = Math.min(idx * 42, 260);
           return '<article class="lesson-card' + (isFlip ? ' flip-ready' : '') + '" style="--stagger:' + staggerMs + 'ms" tabindex="0" role="link" data-slug="' + esc(s.slug) + '">' +
-            '<div class="lesson-thumb">' + renderThumbHtml(s, { pct, done }) + '</div>' +
+            '<div class="lesson-thumb"' + (state.transitionSlug === s.slug ? ' data-vt-hero="1" style="view-transition-name:lesson-hero"' : '') + '>' + renderThumbHtml(s, { pct, done }) + '</div>' +
             '<div class="lesson-body">' +
               '<div class="lesson-status-row"><span class="status-dot-label ' + statusCls + ' tnum"><span class="status-dot"></span>' + statusTxt + '</span></div>' +
               '<h2 class="lesson-card-title">' + esc(s.title) + '</h2>' +
               '<p class="lesson-card-desc">' + esc(s.description || 'Алхамчилсан видео заавар') + '</p>' +
-              '<div class="lesson-card-foot"><span class="card-foot-left">' + (hasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '') + ratingPillHtml(s.id) + '</span><span class="card-cue">Үзэх →</span></div>' +
+              '<div class="lesson-card-foot"><span class="card-foot-left">' + (done ? '<span class="cert-chip">Гэрчилгээтэй</span>' : '') + (hasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '') + ratingPillHtml(s.id) + '</span><span class="card-cue">Үзэх →</span></div>' +
             '</div>' +
           '</article>';
         }).join('') + '</div>'
       : '<div class="empty-box">' + renderEmptyStateSvg(totalCount > 0) + '<h3>' + (totalCount === 0 ? 'Одоогоор хичээл нэмэгдээгүй байна' : 'Хайлтад тохирох хичээл олдсонгүй') + '</h3><p>' + (totalCount === 0 ? 'Удахгүй шинэ видео сургалтууд байрших болно.' : 'Өөр түлхүүр үг эсвэл ангилал сонгож үзнэ үү.') + '</p>' + (totalCount > 0 ? '<button type="button" class="btn btn-secondary" id="btnResetFilters">Шүүлтүүр цэвэрлэх</button>' : '') + '</div>';
+
+    const newestSorted = [...activeSystems].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
+    const featuredSys = newestSorted.find(s => !resumeCandidate || s.id !== resumeCandidate.sys.id) || newestSorted[0] || null;
+    let featuredHtml = '';
+    if (featuredSys) {
+      const fAct = state.activityMap[featuredSys.id];
+      const fDone = isLessonCompleted(fAct);
+      const fPct = getLessonPct(featuredSys.id, fAct);
+      const fSrc = parseVideoSource(featuredSys.video_url);
+      const fStepsCnt = Array.isArray(featuredSys.steps) ? featuredSys.steps.length : 0;
+      const fHasPdf = Boolean(featuredSys.guide_pdf_url);
+      featuredHtml =
+        '<section class="featured-bento" id="featuredLessonCard" role="link" tabindex="0" data-slug="' + esc(featuredSys.slug) + '" aria-label="Онцлох хичээл: ' + esc(featuredSys.title) + '">' +
+          '<div class="featured-media"' + (state.transitionSlug === featuredSys.slug ? ' data-vt-hero="1" style="view-transition-name:lesson-hero"' : '') + '>' +
+            '<span class="featured-pill"><span class="featured-pill-dot"></span>Онцлох хичээл</span>' +
+            renderThumbHtml(featuredSys, { pct: fPct, done: fDone }) +
+            (fSrc.kind === 'video' ? '<video class="featured-preview-video" muted loop playsinline preload="none" data-preview-src="' + esc(fSrc.src) + '"></video>' : '') +
+          '</div>' +
+          '<div class="featured-body">' +
+            '<div class="featured-cat">' + esc(featuredSys.category || 'Ерөнхий') + (featuredSys.duration ? ' · ' + esc(featuredSys.duration) : '') + '</div>' +
+            '<h2 class="featured-title">' + esc(featuredSys.title) + '</h2>' +
+            '<p class="featured-desc">' + esc(featuredSys.description || 'Алхамчилсан видео заавар болон практик зөвлөмж.') + '</p>' +
+            '<div class="featured-meta tnum">' +
+              (fStepsCnt ? '<span>' + fStepsCnt + ' алхам</span>' : '') +
+              (fHasPdf ? '<span class="pdf-chip">' + ICO.pdf + ' PDF гарын авлага</span>' : '') +
+              (fDone ? '<span class="cert-chip">Гэрчилгээтэй</span>' : '') +
+              ratingPillHtml(featuredSys.id) +
+            '</div>' +
+            '<div class="featured-cta-row"><span class="btn btn-primary btn-sm">' + ICO.playSm + ' Хичээл үзэх</span></div>' +
+          '</div>' +
+        '</section>';
+    }
 
     mainEl.innerHTML =
       '<div class="page-wrap">' +
@@ -1850,6 +1982,7 @@
           '<div class="catalog-title-group"><h1 class="catalog-title">Сургалтын сан</h1><span class="catalog-count tnum">' + totalCount + ' хичээл</span></div>' +
         '</div>' +
         overviewBandHtml +
+        featuredHtml +
         '<div class="filter-toolbar">' +
           '<div class="cat-tabs" id="catTabs" role="tablist" aria-label="Ангилал">' +
             categories.map(c => {
@@ -1877,7 +2010,7 @@
     if (ringEl || barFill) {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (ringEl && ringEl.isConnected) ringEl.style.strokeDashoffset = ringEl.dataset.targetOffset;
-        if (barFill && barFill.isConnected) barFill.style.width = overallPct + '%';
+        if (barFill && barFill.isConnected) barFill.style.transform = 'scaleX(' + (overallPct / 100).toFixed(4) + ')';
       }));
     }
     animateCountUp($('#catalogPctVal', mainEl), overallPct, { suffix: '%', duration: 680 });
@@ -1893,6 +2026,26 @@
       location.hash = '#/lesson/' + encodeURIComponent(slug);
     };
 
+    if (window.V24Kit) window.V24Kit.applyKineticHeadlines(mainEl);
+    const featCard = $('#featuredLessonCard', mainEl);
+    if (featCard) {
+      const goFeat = () => openLessonFromEl(featCard.dataset.slug, $('.featured-media', featCard));
+      featCard.onclick = goFeat;
+      featCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goFeat(); } };
+      const pVid = $('.featured-preview-video', featCard);
+      if (pVid) {
+        featCard.addEventListener('pointerenter', e => {
+          if ((e.pointerType && e.pointerType !== 'mouse') || prefersReducedMotion()) return;
+          if (!pVid.getAttribute('src') && pVid.dataset.previewSrc) pVid.src = pVid.dataset.previewSrc;
+          featCard.classList.add('is-previewing');
+          pVid.play().catch(() => {});
+        }, { passive: true });
+        featCard.addEventListener('pointerleave', () => {
+          featCard.classList.remove('is-previewing');
+          try { pVid.pause(); pVid.currentTime = 0; } catch (_) {}
+        }, { passive: true });
+      }
+    }
     const contBar = $('#continueBar', mainEl);
     if (contBar) {
       const go = () => openLessonFromEl(contBar.dataset.slug, $('.continue-thumb', contBar));
@@ -1928,6 +2081,16 @@
         prevRects.set(c.dataset.slug, c.getBoundingClientRect());
       });
       const nextList = getFilteredSystems();
+      const cntBadge = $('.catalog-count', mainEl);
+      if (cntBadge) {
+        const label = nextList.length === totalCount ? (totalCount + ' хичээл') : (nextList.length + ' / ' + totalCount + ' хичээл');
+        if (cntBadge.textContent !== label) {
+          cntBadge.textContent = label;
+          cntBadge.classList.remove('is-bumped');
+          void cntBadge.offsetWidth;
+          cntBadge.classList.add('is-bumped');
+        }
+      }
       gridSlot.innerHTML = buildGridHtml(nextList, true);
       bindCards();
       if (prefersReducedMotion()) return;
@@ -2307,7 +2470,7 @@
     mainEl.innerHTML =
       '<div class="page-wrap">' +
         '<div class="lesson-nav-bar">' +
-          '<nav class="breadcrumb" aria-label="Байршил"><a href="#/">Хичээлүүд</a><span>/</span><span>' + esc(sys.category || 'Ерөнхий') + '</span><span>/</span><span class="breadcrumb-cur">' + esc(sys.title) + '</span></nav>' +
+          '<nav class="breadcrumb" aria-label="Байршил"><a href="#/" id="btnBreadcrumbCatalog">Хичээлүүд</a><span>/</span><span>' + esc(sys.category || 'Ерөнхий') + '</span><span>/</span><span class="breadcrumb-cur">' + esc(sys.title) + '</span></nav>' +
           '<div class="lesson-prev-next">' +
             (prevSys ? '<a class="btn btn-secondary btn-sm" href="#/lesson/' + esc(encodeURIComponent(prevSys.slug)) + '">← Өмнөх</a>' : '') +
             (nextSys ? '<a class="btn btn-secondary btn-sm" href="#/lesson/' + esc(encodeURIComponent(nextSys.slug)) + '">Дараах →</a>' : '') +
@@ -2322,10 +2485,10 @@
                     SPEED_OPTIONS.map(sp => '<button type="button" class="speed-pill' + (state.playbackRate === sp ? ' active' : '') + '" data-speed="' + sp + '">' + sp + 'x</button>').join('') +
                   '</div>' +
                   '<div id="resumeSlot">' + (shouldResume ? '<span class="resume-pill tnum">' + formatTimestamp(resumeInfo.pos) + '-оос үргэлжлүүллээ <button type="button" id="btnRestartVideo">Эхнээс нь</button></span>' : '') + '</div>' +
-                  '<div class="kbd-hint"><kbd>Space</kbd> · <kbd>J</kbd>/<kbd>L</kbd> ±10с · <kbd>F</kbd></div>' +
+                  '<div class="kbd-hint"><kbd>Space</kbd> · <kbd>←</kbd>/<kbd>→</kbd> ±5с · <kbd>M</kbd> · <kbd>F</kbd></div>' +
                 '</div>'
               : '') +
-            '<div id="ratingPromptSlot"></div>' +
+            '<div id="celebrationSlot"></div><div id="ratingPromptSlot"></div>' +
             '<div class="lesson-head-row"><div>' +
               '<h1 class="lesson-main-title">' + esc(sys.title) + '</h1>' +
               '<div class="lesson-meta-line tnum"><span>' + esc(sys.category || 'Ерөнхий') + '</span>' +
@@ -2334,7 +2497,10 @@
                 (spentMs > 0 ? '<span class="meta-sep">·</span><span id="lessonSpentStat">' + formatCompactDurationMs(spentMs) + '</span>' : '') +
                 '<span id="lessonRatingMetaSlot" style="display:contents">' + lessonRatingMetaHtml(sys.id) + '</span>' +
               '</div></div>' +
-              (hasPdf ? '<a class="btn btn-secondary btn-sm" href="' + esc(sys.guide_pdf_url) + '" download="' + esc(pdfName) + '" target="_blank" rel="noopener">' + ICO.download + ' PDF татах</a>' : '') +
+              '<div class="lesson-head-actions">' +
+                '<button type="button" class="btn btn-gold btn-sm" id="btnDownloadCert"' + (isLessonCompleted(act) ? '' : ' hidden') + '>' + ICO.download + ' Гэрчилгээ татах</button>' +
+                (hasPdf ? '<a class="btn btn-secondary btn-sm" href="' + esc(sys.guide_pdf_url) + '" download="' + esc(pdfName) + '" target="_blank" rel="noopener">' + ICO.download + ' PDF татах</a>' : '') +
+              '</div>' +
             '</div>' +
             '<div class="detail-tabs" role="tablist">' +
               '<button type="button" class="detail-tab' + (state.lessonDetailTab === 'overview' ? ' active' : '') + '" data-dtab="overview">Тойм ба алхам</button>' +
@@ -2441,6 +2607,17 @@
       };
     });
 
+    const backLink = $('#btnBreadcrumbCatalog', mainEl);
+    if (backLink) {
+      backLink.addEventListener('click', () => {
+        const stageEl = $('.video-stage', mainEl);
+        if (stageEl && typeof document.startViewTransition === 'function' && !prefersReducedMotion()) {
+          stageEl.style.viewTransitionName = 'lesson-hero';
+          stageEl.setAttribute('data-vt-hero', '1');
+          state.transitionSlug = sys.slug;
+        }
+      });
+    }
     const videoEl = $('#lessonVideo', mainEl);
     let includeTs = vsrc.kind === 'video';
     let currentSec = resumeInfo.pos || 0;
@@ -2459,14 +2636,67 @@
       else videoEl.addEventListener('loadedmetadata', applySeek, { once: true });
     }
 
+    if (window.V24Kit) window.V24Kit.applyKineticHeadlines(mainEl);
+    const learnerDisplayName = state.isAdmin
+      ? (state.adminUser && state.adminUser.email ? state.adminUser.email.split('@')[0] : 'Админ')
+      : ((state.phoneSession && state.phoneSession.name) || (state.authUser && state.authUser.user_metadata && state.authUser.user_metadata.full_name) || 'Суралцагч');
+    const getCertInfo = () => ({
+      learnerName: learnerDisplayName,
+      lessonTitle: sys.title,
+      lessonId: sys.id,
+      dateStr: ubDateStr(0).replace(/-/g, '.')
+    });
+    const triggerCertDownload = async (codeOverride) => {
+      if (!window.V24Kit) return;
+      const info = getCertInfo();
+      if (codeOverride) info.certCode = codeOverride;
+      const code = await window.V24Kit.downloadCertificatePdf(info);
+      toast('Гэрчилгээ татагдлаа (' + code + ')', 'ok');
+    };
+    const certHeadBtn = $('#btnDownloadCert', mainEl);
+    if (certHeadBtn) {
+      certHeadBtn.onclick = async () => {
+        certHeadBtn.disabled = true;
+        try { await triggerCertDownload(); } finally { certHeadBtn.disabled = false; }
+      };
+    }
+    const triggerCompletionCelebration = () => {
+      if (certHeadBtn) certHeadBtn.hidden = false;
+      if (state.celebratedLessons[sys.id]) return;
+      state.celebratedLessons[sys.id] = true;
+      if (window.V24Kit) {
+        window.V24Kit.showCompletionCelebration($('#celebrationSlot', mainEl), getCertInfo(), triggerCertDownload);
+      }
+    };
+
     if (videoEl) {
       videoEl.playbackRate = state.playbackRate;
+      const customPlayer = window.V24Kit ? window.V24Kit.initCustomVideoPlayer({
+        stageEl: $('.video-stage', mainEl),
+        videoEl,
+        steps,
+        posterUrl: sys.poster_url,
+        title: sys.title,
+        getPlaybackRate: () => state.playbackRate,
+        onSpeedChange: sp => {
+          state.playbackRate = sp;
+          let targetPill = null;
+          mainEl.querySelectorAll('.speed-pill').forEach(p => {
+            const match = Number(p.dataset.speed) === sp;
+            p.classList.toggle('active', match);
+            if (match) targetPill = p;
+          });
+          if (speedLiquid && targetPill) speedLiquid.moveTo(targetPill, true);
+        },
+        registerCleanup: fn => state.cleanups.push(fn)
+      }) : null;
       const speedGroupEl = $('.speed-group', mainEl);
       const speedLiquid = initLiquidIndicator(speedGroupEl, '.speed-pill', { variant: 'speed', mode: 'pill' });
       mainEl.querySelectorAll('.speed-pill').forEach(pill => {
         pill.onclick = () => {
           const sp = Number(pill.dataset.speed) || 1;
           state.playbackRate = sp; videoEl.playbackRate = sp;
+          if (customPlayer) customPlayer.syncSpeed(sp);
           mainEl.querySelectorAll('.speed-pill').forEach(p => p.classList.toggle('active', p === pill));
           if (speedLiquid) speedLiquid.moveTo(pill, true);
         };
@@ -2518,11 +2748,12 @@
       };
       videoEl.addEventListener('play', () => { playingSince = Date.now(); });
       videoEl.addEventListener('pause', () => { flushWatch(false); });
-      videoEl.addEventListener('ended', () => { flushWatch(true); showRatingPrompt(sys); });
+      videoEl.addEventListener('ended', () => { flushWatch(true); triggerCompletionCelebration(); showRatingPrompt(sys); });
       videoEl.addEventListener('timeupdate', () => {
         const s = Math.floor(videoEl.currentTime || 0);
         if (s !== currentSec) { currentSec = s; if (liveTsLabel) liveTsLabel.textContent = '@ ' + formatTimestamp(currentSec); }
         const d = videoEl.duration || 0;
+        if (d > 0 && (videoEl.currentTime / d) >= 0.85) triggerCompletionCelebration();
         if (d > 0 && (videoEl.currentTime / d) >= 0.9) showRatingPrompt(sys);
       });
       const tickId = setInterval(() => { if (!videoEl.paused) flushWatch(false); }, 15000);
@@ -2531,12 +2762,16 @@
       const onLessonKey = e => {
         const tag = (document.activeElement && document.activeElement.tagName) || '';
         if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
-        if (e.code === 'Space') { e.preventDefault(); if (videoEl.paused) videoEl.play().catch(() => {}); else videoEl.pause(); }
-        else if (e.key === 'j' || e.key === 'J') { e.preventDefault(); videoEl.currentTime = Math.max(0, (videoEl.currentTime || 0) - 10); }
-        else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); videoEl.currentTime = Math.min(videoEl.duration || Infinity, (videoEl.currentTime || 0) + 10); }
+        if (e.code === 'Space') { e.preventDefault(); if (videoEl.paused) { videoEl.play().catch(() => {}); if (customPlayer) customPlayer.showFeedback('Тоглуулж байна'); } else { videoEl.pause(); if (customPlayer) customPlayer.showFeedback('Түр зогсоолоо'); } }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); videoEl.currentTime = Math.max(0, (videoEl.currentTime || 0) - 5); if (customPlayer) customPlayer.showFeedback('−5 сек'); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); videoEl.currentTime = Math.min(videoEl.duration || Infinity, (videoEl.currentTime || 0) + 5); if (customPlayer) customPlayer.showFeedback('+5 сек'); }
+        else if (e.key === 'j' || e.key === 'J') { e.preventDefault(); videoEl.currentTime = Math.max(0, (videoEl.currentTime || 0) - 10); if (customPlayer) customPlayer.showFeedback('−10 сек'); }
+        else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); videoEl.currentTime = Math.min(videoEl.duration || Infinity, (videoEl.currentTime || 0) + 10); if (customPlayer) customPlayer.showFeedback('+10 сек'); }
+        else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); videoEl.muted = !videoEl.muted; if (customPlayer) customPlayer.showFeedback(videoEl.muted ? 'Дуу хаалаа' : 'Дуу нээлээ'); }
         else if (e.key === 'f' || e.key === 'F') {
           e.preventDefault();
-          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          if (customPlayer) customPlayer.toggleFullscreen();
+          else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
           else if (videoEl.requestFullscreen) videoEl.requestFullscreen().catch(() => {});
         }
       };
@@ -2698,6 +2933,7 @@
           '<div class="kpi-card" style="--stagger:165ms"><div class="kpi-label">Хариулаагүй асуулт</div><div class="kpi-val tnum" id="kpiUnanswered">' + unanswered + '</div></div>' +
           '<div class="kpi-card kpi-rating" style="--stagger:220ms"><div class="kpi-label">Дундаж үнэлгээ</div><div class="kpi-val tnum" id="kpiRating">—</div><div class="kpi-sub tnum" id="kpiRatingSub"></div></div>' +
         '</div>' +
+        '<div id="adminChartHost"></div>' +
         '<div class="detail-tabs admin-tabs" id="adminTabs" style="margin-top:0;margin-bottom:18px" role="tablist">' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'systems' ? ' active' : '') + '" data-atab="systems">Хичээлүүд <span class="tab-badge tnum">' + state.systems.length + '</span></button>' +
           '<button type="button" class="detail-tab' + (state.adminTab === 'report' ? ' active' : '') + '" data-atab="report">Суралцагчид ба явц</button>' +
@@ -2706,7 +2942,14 @@
         '</div>' +
         '<div id="adminTabHost" class="admin-pane-wrap"></div>' +
       '</div>';
+    if (window.V24Kit) window.V24Kit.applyKineticHeadlines(mainEl);
     animateCountUp($('#kpiSystems', mainEl), state.systems.length, { duration: 540 });
+    sb.from('training_daily_watch').select('user_id, system_id, watch_day, spent_ms').gte('watch_day', ubDateStr(-29)).then(dr => {
+      const chHost = $('#adminChartHost', mainEl);
+      if (chHost && chHost.isConnected && window.V24Kit) {
+        window.V24Kit.renderAdminWatchChart(chHost, (dr && !dr.error && dr.data) ? dr.data : [], { initLiquid: initLiquidIndicator, ubDateStr });
+      }
+    }).catch(() => {});
     animateCountUp($('#kpiUnanswered', mainEl), unanswered, { duration: 540 });
     const addBtn = $('#btnAddLesson', mainEl);
     if (addBtn) addBtn.onclick = () => openSystemModal(null);
@@ -3192,6 +3435,46 @@
     if (txt) txt.textContent = nextTheme === 'dark' ? 'Цайвар горим' : 'Харанхуй горим';
   });
 
+  // Subtle magnetic pull on primary CTA buttons (mouse pointer only)
+  {
+    let magBtn = null;
+    let magRect = null;
+    let magRaf = 0;
+    let magX = 0, magY = 0;
+    document.addEventListener('pointermove', e => {
+      if (prefersReducedMotion() || (e.pointerType && e.pointerType !== 'mouse')) return;
+      const btn = e.target && e.target.closest ? e.target.closest('.btn-primary') : null;
+      if (btn !== magBtn) {
+        if (magBtn) {
+          magBtn.classList.remove('is-magnetic');
+          magBtn.style.removeProperty('--mag-x');
+          magBtn.style.removeProperty('--mag-y');
+        }
+        magBtn = (btn && !btn.disabled) ? btn : null;
+        magRect = magBtn ? magBtn.getBoundingClientRect() : null;
+        if (magBtn) magBtn.classList.add('is-magnetic');
+      }
+      if (!magBtn || !magRect || !magRect.width || !magRect.height) return;
+      magX = ((e.clientX - magRect.left) / magRect.width - 0.5) * 6.5;
+      magY = ((e.clientY - magRect.top) / magRect.height - 0.5) * 5.0;
+      if (magRaf) return;
+      magRaf = requestAnimationFrame(() => {
+        magRaf = 0;
+        if (!magBtn) return;
+        magBtn.style.setProperty('--mag-x', magX.toFixed(1) + 'px');
+        magBtn.style.setProperty('--mag-y', magY.toFixed(1) + 'px');
+      });
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => {
+      if (magBtn) {
+        magBtn.classList.remove('is-magnetic');
+        magBtn.style.removeProperty('--mag-x');
+        magBtn.style.removeProperty('--mag-y');
+        magBtn = null; magRect = null;
+      }
+    }, { passive: true });
+  }
+
   // Global button click ripple (lightweight, transform/opacity only)
   document.addEventListener('pointerdown', e => {
     if (prefersReducedMotion()) return;
@@ -3229,6 +3512,7 @@
   syncThemeControls();
 
   async function init() {
+    if (window.V24Kit) window.V24Kit.runBrandIntro();
     window.addEventListener('hashchange', renderRoute);
     sb.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_IN' && session && session.user && !state.authUser) {

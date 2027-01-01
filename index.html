@@ -17,8 +17,11 @@
   document.documentElement.setAttribute('data-theme', t);
 })();
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <a class="skip-link" href="#main">Үндсэн агуулга руу очих</a>
@@ -46,7 +49,8 @@
 
 <main id="main" tabindex="-1">
   <div class="skel-page" role="status" aria-live="polite" aria-busy="true">
-    <div class="skel-bar" style="width:220px;height:26px;margin-bottom:20px"></div>
+    <div class="skel-bar" style="width:220px;height:28px;margin-bottom:18px;border-radius:8px"></div>
+    <div class="skel-overview"><div class="skel-ov-block"></div><div class="skel-ov-block"></div><div class="skel-ov-block"></div></div>
     <div class="skel-grid">
       <div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:40%;height:12px"></div><div class="skel-bar" style="width:85%;height:16px"></div><div class="skel-bar" style="width:65%;height:13px"></div></div></div>
       <div class="skel-card"><div class="skel-thumb"></div><div class="skel-body"><div class="skel-bar" style="width:40%;height:12px"></div><div class="skel-bar" style="width:85%;height:16px"></div><div class="skel-bar" style="width:65%;height:13px"></div></div></div>
@@ -68,6 +72,7 @@
 
 <script src="config.js?v=3"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=22"></script>
+<script src="v24-kit.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
